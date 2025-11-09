@@ -30,6 +30,20 @@ CREATE TABLE IF NOT EXISTS usuarios (
     FOREIGN KEY (carrera_id) REFERENCES carreras(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Tabla de relación docentes-carreras (muchos a muchos)
+CREATE TABLE IF NOT EXISTS docentes_carreras (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    docente_id INT NOT NULL,
+    carrera_id INT NOT NULL,
+    activo BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (docente_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+    FOREIGN KEY (carrera_id) REFERENCES carreras(id) ON DELETE CASCADE,
+    UNIQUE KEY unique_docente_carrera (docente_id, carrera_id),
+    INDEX idx_docente (docente_id),
+    INDEX idx_carrera (carrera_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Tabla de asignaturas
 CREATE TABLE IF NOT EXISTS asignaturas (
     id INT AUTO_INCREMENT PRIMARY KEY,

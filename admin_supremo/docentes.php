@@ -16,25 +16,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     $nombre = sanitizar($_POST['nombre'] ?? '');
     $apellido = sanitizar($_POST['apellido'] ?? '');
     $rut = sanitizar($_POST['rut'] ?? '');
-    $carrera_id = $_POST['carrera_id'] ?? null;
+    $carreras_ids = $_POST['carreras_ids'] ?? [];
     $password = $_POST['password'] ?? '';
     
-    if (empty($email) || empty($nombre) || empty($apellido) || empty($carrera_id)) {
-        $error = 'Por favor, complete todos los campos requeridos';
+    if (empty($email) || empty($nombre) || empty($apellido) || empty($carreras_ids)) {
+        $error = 'Por favor, complete todos los campos requeridos y seleccione al menos una carrera';
     } elseif (!validarCorreoInstitucional($email, 'docente')) {
         $error = 'El correo debe ser del dominio @uct.cl';
     } elseif (empty($password) || strlen($password) < 8) {
         $error = 'La contraseña debe tener al menos 8 caracteres';
     } else {
         try {
+            $pdo->beginTransaction();
             $password_hash = password_hash($password, PASSWORD_DEFAULT);
+            // Crear docente sin carrera_id (usaremos la tabla de relación)
             $stmt = $pdo->prepare("
-                INSERT INTO usuarios (email, password, nombre, apellido, rut, tipo, carrera_id, primera_vez) 
-                VALUES (?, ?, ?, ?, ?, 'docente', ?, 1)
+                INSERT INTO usuarios (email, password, nombre, apellido, rut, tipo, primera_vez) 
+                VALUES (?, ?, ?, ?, ?, 'docente', 1)
             ");
-            $stmt->execute([$email, $password_hash, $nombre, $apellido, $rut, $carrera_id]);
+            $stmt->execute([$email, $password_hash, $nombre, $apellido, $rut]);
+            $docente_id = $pdo->lastInsertId();
+            
+            // Asociar docente a carreras
+            $stmt = $pdo->prepare("
+                INSERT INTO docentes_carreras (docente_id, carrera_id, activo) 
+                VALUES (?, ?, 1)
+            ");
+            foreach ($carreras_ids as $carrera_id) {
+                $stmt->execute([$docente_id, $carrera_id]);
+            }
+            
+            $pdo->commit();
             $mensaje = 'Docente creado exitosamente. Deberá cambiar su contraseña al iniciar sesión por primera vez.';
         } catch (PDOException $e) {
+            $pdo->rollBack();
             error_log("Error al crear docente: " . $e->getMessage());
             if (strpos($e->getMessage(), 'Duplicate entry') !== false) {
                 $error = 'El correo electrónico ya está registrado';
@@ -51,14 +66,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     $nombre = sanitizar($_POST['nombre'] ?? '');
     $apellido = sanitizar($_POST['apellido'] ?? '');
     $rut = sanitizar($_POST['rut'] ?? '');
-    $carrera_id = $_POST['carrera_id'] ?? null;
+    $carreras_ids = $_POST['carreras_ids'] ?? [];
     $activo = isset($_POST['activo']) ? 1 : 0;
     $password = $_POST['password'] ?? '';
     
-    if (empty($id) || empty($nombre) || empty($apellido) || empty($carrera_id)) {
-        $error = 'Por favor, complete todos los campos requeridos';
+    if (empty($id) || empty($nombre) || empty($apellido) || empty($carreras_ids)) {
+        $error = 'Por favor, complete todos los campos requeridos y seleccione al menos una carrera';
     } else {
         try {
+            $pdo->beginTransaction();
             if (!empty($password)) {
                 if (strlen($password) < 8) {
                     $error = 'La contraseña debe tener al menos 8 caracteres';
@@ -66,22 +82,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
                     $password_hash = password_hash($password, PASSWORD_DEFAULT);
                     $stmt = $pdo->prepare("
                         UPDATE usuarios 
-                        SET nombre = ?, apellido = ?, rut = ?, carrera_id = ?, activo = ?, password = ?, primera_vez = 1
+                        SET nombre = ?, apellido = ?, rut = ?, activo = ?, password = ?, primera_vez = 1
                         WHERE id = ?
                     ");
-                    $stmt->execute([$nombre, $apellido, $rut, $carrera_id, $activo, $password_hash, $id]);
+                    $stmt->execute([$nombre, $apellido, $rut, $activo, $password_hash, $id]);
                     $mensaje = 'Docente actualizado exitosamente. Deberá cambiar su contraseña al iniciar sesión.';
                 }
             } else {
                 $stmt = $pdo->prepare("
                     UPDATE usuarios 
-                    SET nombre = ?, apellido = ?, rut = ?, carrera_id = ?, activo = ?
+                    SET nombre = ?, apellido = ?, rut = ?, activo = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$nombre, $apellido, $rut, $carrera_id, $activo, $id]);
+                $stmt->execute([$nombre, $apellido, $rut, $activo, $id]);
                 $mensaje = 'Docente actualizado exitosamente';
             }
+            
+            // Actualizar relaciones con carreras
+            // Eliminar relaciones existentes
+            $stmt = $pdo->prepare("DELETE FROM docentes_carreras WHERE docente_id = ?");
+            $stmt->execute([$id]);
+            
+            // Crear nuevas relaciones
+            $stmt = $pdo->prepare("
+                INSERT INTO docentes_carreras (docente_id, carrera_id, activo) 
+                VALUES (?, ?, 1)
+            ");
+            foreach ($carreras_ids as $carrera_id) {
+                $stmt->execute([$id, $carrera_id]);
+            }
+            
+            $pdo->commit();
         } catch (PDOException $e) {
+            $pdo->rollBack();
             error_log("Error al actualizar docente: " . $e->getMessage());
             $error = 'Error al actualizar el docente';
         }
@@ -115,11 +148,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
 
 // Obtener docente para editar
 $docente_editar = null;
+$docente_carreras = [];
 if (isset($_GET['editar'])) {
     $id = $_GET['editar'];
     $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE id = ? AND tipo = 'docente'");
     $stmt->execute([$id]);
     $docente_editar = $stmt->fetch();
+    
+    // Obtener carreras asociadas al docente
+    if ($docente_editar) {
+        $stmt = $pdo->prepare("SELECT carrera_id FROM docentes_carreras WHERE docente_id = ? AND activo = 1");
+        $stmt->execute([$id]);
+        $docente_carreras = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
 }
 
 // Obtener carreras
@@ -132,17 +173,19 @@ $busqueda = sanitizar($_GET['busqueda'] ?? '');
 
 // Obtener todos los docentes con información relacionada
 $sql = "
-    SELECT u.*, c.nombre as carrera_nombre, c.codigo as carrera_codigo,
+    SELECT u.*, 
+           GROUP_CONCAT(DISTINCT c.nombre ORDER BY c.nombre SEPARATOR ', ') as carreras_nombres,
            COUNT(DISTINCT a.id) as total_asignaturas
     FROM usuarios u
-    LEFT JOIN carreras c ON u.carrera_id = c.id
+    LEFT JOIN docentes_carreras dc ON u.id = dc.docente_id AND dc.activo = 1
+    LEFT JOIN carreras c ON dc.carrera_id = c.id
     LEFT JOIN asignaturas a ON u.id = a.docente_id
     WHERE u.tipo = 'docente'
 ";
 $params = [];
 
 if ($carrera_filtro) {
-    $sql .= " AND u.carrera_id = ?";
+    $sql .= " AND dc.carrera_id = ?";
     $params[] = $carrera_filtro;
 }
 
@@ -242,17 +285,38 @@ $docentes = $stmt->fetchAll();
                     </div>
                     
                     <div class="mb-3">
-                        <label for="carrera_id" class="form-label">Carrera <span class="text-danger">*</span></label>
-                        <select class="form-select" id="carrera_id" name="carrera_id" required>
-                            <option value="">-- Seleccione una carrera --</option>
-                            <?php foreach ($carreras as $carrera): ?>
-                                <option value="<?php echo $carrera['id']; ?>"
-                                        <?php echo ($docente_editar && $docente_editar['carrera_id'] == $carrera['id']) ? 'selected' : ''; ?>>
-                                    <?php echo htmlspecialchars($carrera['nombre']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                        <small class="text-muted">El docente debe estar asociado a una carrera</small>
+                        <label class="form-label">Carreras <span class="text-danger">*</span></label>
+                        <div class="border rounded p-3" style="max-height: 200px; overflow-y: auto;">
+                            <?php if (empty($carreras)): ?>
+                                <p class="text-muted mb-0">No hay carreras disponibles. Cree carreras primero.</p>
+                            <?php else: ?>
+                                <?php foreach ($carreras as $carrera): ?>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" 
+                                               name="carreras_ids[]" 
+                                               id="carrera_<?php echo $carrera['id']; ?>" 
+                                               value="<?php echo $carrera['id']; ?>"
+                                               <?php echo ($docente_editar && in_array($carrera['id'], $docente_carreras)) ? 'checked' : ''; ?>
+                                               required>
+                                        <label class="form-check-label" for="carrera_<?php echo $carrera['id']; ?>">
+                                            <?php echo htmlspecialchars($carrera['nombre']); ?>
+                                            <?php if ($carrera['codigo']): ?>
+                                                <small class="text-muted">(<?php echo htmlspecialchars($carrera['codigo']); ?>)</small>
+                                            <?php endif; ?>
+                                        </label>
+                                    </div>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </div>
+                        <small class="text-muted">Seleccione una o más carreras. El docente puede estar asociado a múltiples carreras.</small>
+                        <div class="mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="seleccionarTodasCarreras()">
+                                <i class="bi bi-check-all"></i> Seleccionar todas
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="deseleccionarTodasCarreras()">
+                                <i class="bi bi-x-circle"></i> Deseleccionar todas
+                            </button>
+                        </div>
                     </div>
                     
                     <?php if ($docente_editar): ?>
@@ -341,7 +405,7 @@ $docentes = $stmt->fetchAll();
                                     <tr>
                                         <td><?php echo htmlspecialchars($docente['apellido'] . ', ' . $docente['nombre']); ?></td>
                                         <td><?php echo htmlspecialchars($docente['email']); ?></td>
-                                        <td><?php echo htmlspecialchars($docente['carrera_nombre'] ?? 'Sin carrera'); ?></td>
+                                        <td><?php echo htmlspecialchars($docente['carreras_nombres'] ?? 'Sin carreras'); ?></td>
                                         <td>
                                             <span class="badge bg-info"><?php echo $docente['total_asignaturas']; ?></span>
                                         </td>
@@ -351,15 +415,19 @@ $docentes = $stmt->fetchAll();
                                             </span>
                                         </td>
                                         <td>
+                                            <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php?docente_id=<?php echo $docente['id']; ?>" 
+                                               class="btn btn-sm btn-success" title="Gestionar asignaturas">
+                                                <i class="bi bi-plus-circle"></i>
+                                            </a>
                                             <a href="<?php echo BASE_URL; ?>admin_supremo/docentes.php?editar=<?php echo $docente['id']; ?>" 
-                                               class="btn btn-sm btn-primary">
+                                               class="btn btn-sm btn-primary" title="Editar">
                                                 <i class="bi bi-pencil"></i>
                                             </a>
                                             <form method="POST" action="" style="display: inline;" 
                                                   onsubmit="return confirm('¿Está seguro de eliminar este docente?');">
                                                 <input type="hidden" name="accion" value="eliminar">
                                                 <input type="hidden" name="id" value="<?php echo $docente['id']; ?>">
-                                                <button type="submit" class="btn btn-sm btn-danger">
+                                                <button type="submit" class="btn btn-sm btn-danger" title="Eliminar">
                                                     <i class="bi bi-trash"></i>
                                                 </button>
                                             </form>
@@ -374,6 +442,35 @@ $docentes = $stmt->fetchAll();
         </div>
     </div>
 </div>
+
+<script>
+function seleccionarTodasCarreras() {
+    document.querySelectorAll('input[name="carreras_ids[]"]').forEach(function(checkbox) {
+        checkbox.checked = true;
+    });
+}
+
+function deseleccionarTodasCarreras() {
+    document.querySelectorAll('input[name="carreras_ids[]"]').forEach(function(checkbox) {
+        checkbox.checked = false;
+    });
+}
+
+// Validar que al menos una carrera esté seleccionada
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.querySelector('form[method="POST"]');
+    if (form) {
+        form.addEventListener('submit', function(e) {
+            const checkboxes = document.querySelectorAll('input[name="carreras_ids[]"]:checked');
+            if (checkboxes.length === 0) {
+                e.preventDefault();
+                alert('Por favor, seleccione al menos una carrera.');
+                return false;
+            }
+        });
+    }
+});
+</script>
 
 <?php include '../includes/footer.php'; ?>
 

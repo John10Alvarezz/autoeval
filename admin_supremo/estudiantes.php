@@ -111,9 +111,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
                 INSERT INTO usuarios (email, password, nombre, apellido, rut, tipo, carrera_id, primera_vez) 
                 VALUES (?, ?, ?, ?, ?, 'estudiante', ?, 1)
             ");
-            $stmt->execute([$email, $password_hash, $nombre, $apellido, $rut, $carrera_id]);
-            $mensaje = 'Estudiante creado exitosamente. Deberá cambiar su contraseña al iniciar sesión por primera vez.';
-        } catch (PDOException $e) {
+                $stmt->execute([$email, $password_hash, $nombre, $apellido, $rut, $carrera_id]);
+                $estudiante_id_creado = $pdo->lastInsertId();
+                header('Location: ' . BASE_URL . 'admin_supremo/estudiantes.php?asignar_asignaturas=' . $estudiante_id_creado);
+                exit();
+            } catch (PDOException $e) {
             error_log("Error al crear estudiante: " . $e->getMessage());
             if (strpos($e->getMessage(), 'Duplicate entry') !== false) {
                 $error = 'El correo electrónico ya está registrado';
@@ -192,13 +194,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     }
 }
 
+// Asignar asignaturas a estudiante
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'asignar_asignaturas') {
+    $estudiante_id = $_POST['estudiante_id'] ?? null;
+    $asignaturas_ids = $_POST['asignaturas_ids'] ?? [];
+    
+    if ($estudiante_id && !empty($asignaturas_ids)) {
+        try {
+            $pdo->beginTransaction();
+            // Eliminar asignaciones existentes
+            $stmt = $pdo->prepare("DELETE FROM estudiantes_asignaturas WHERE estudiante_id = ?");
+            $stmt->execute([$estudiante_id]);
+            
+            // Crear nuevas asignaciones
+            $stmt = $pdo->prepare("
+                INSERT INTO estudiantes_asignaturas (estudiante_id, asignatura_id, activo) 
+                VALUES (?, ?, 1)
+            ");
+            foreach ($asignaturas_ids as $asignatura_id) {
+                $stmt->execute([$estudiante_id, $asignatura_id]);
+            }
+            
+            $pdo->commit();
+            $mensaje = 'Asignaturas asignadas exitosamente al estudiante.';
+        } catch (PDOException $e) {
+            $pdo->rollBack();
+            error_log("Error al asignar asignaturas: " . $e->getMessage());
+            $error = 'Error al asignar las asignaturas.';
+        }
+    } else {
+        $error = 'Por favor, seleccione al menos una asignatura.';
+    }
+}
+
 // Obtener estudiante para editar
 $estudiante_editar = null;
+$estudiante_asignar = null;
+$asignaturas_estudiante = [];
+
 if (isset($_GET['editar'])) {
     $id = $_GET['editar'];
     $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE id = ? AND tipo = 'estudiante'");
     $stmt->execute([$id]);
     $estudiante_editar = $stmt->fetch();
+} elseif (isset($_GET['asignar_asignaturas'])) {
+    $id = $_GET['asignar_asignaturas'];
+    $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE id = ? AND tipo = 'estudiante'");
+    $stmt->execute([$id]);
+    $estudiante_asignar = $stmt->fetch();
+    
+    // Obtener asignaturas ya asignadas al estudiante
+    if ($estudiante_asignar) {
+        $stmt = $pdo->prepare("SELECT asignatura_id FROM estudiantes_asignaturas WHERE estudiante_id = ? AND activo = 1");
+        $stmt->execute([$id]);
+        $asignaturas_estudiante = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
 }
 
 // Obtener carreras
@@ -356,6 +406,54 @@ $estudiantes = $stmt->fetchAll();
     </div>
     
     <div class="col-md-8">
+        <?php if ($estudiante_asignar): ?>
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">Asignar Asignaturas a <?php echo htmlspecialchars($estudiante_asignar['nombre'] . ' ' . $estudiante_asignar['apellido']); ?></h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="">
+                        <input type="hidden" name="accion" value="asignar_asignaturas">
+                        <input type="hidden" name="estudiante_id" value="<?php echo $estudiante_asignar['id']; ?>">
+                        
+                        <?php
+                        // Obtener asignaturas disponibles para la carrera del estudiante
+                        $stmt = $pdo->prepare("
+                            SELECT a.*, c.nombre as carrera_nombre, u.nombre as docente_nombre, u.apellido as docente_apellido
+                            FROM asignaturas a
+                            JOIN carreras c ON a.carrera_id = c.id
+                            JOIN usuarios u ON a.docente_id = u.id
+                            WHERE a.carrera_id = ? AND a.activa = 1
+                            ORDER BY c.nombre, a.nombre
+                        ");
+                        $stmt->execute([$estudiante_asignar['carrera_id']]);
+                        $asignaturas_disponibles = $stmt->fetchAll();
+                        ?>
+                        
+                        <div class="mb-3">
+                            <label for="asignaturas_ids" class="form-label">Asignaturas <span class="text-danger">*</span></label>
+                            <select class="form-select" id="asignaturas_ids" name="asignaturas_ids[]" multiple size="10" required>
+                                <?php foreach ($asignaturas_disponibles as $asig): ?>
+                                    <option value="<?php echo $asig['id']; ?>"
+                                            <?php echo in_array($asig['id'], $asignaturas_estudiante) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($asig['carrera_nombre'] . ' - ' . $asig['nombre'] . ' (' . $asig['docente_nombre'] . ' ' . $asig['docente_apellido'] . ')'); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <small class="text-muted">Mantenga presionado Ctrl (o Cmd en Mac) para seleccionar múltiples asignaturas.</small>
+                        </div>
+                        
+                        <button type="submit" class="btn btn-success">
+                            <i class="bi bi-check-circle"></i> Asignar Asignaturas
+                        </button>
+                        <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php" class="btn btn-secondary">
+                            Cancelar
+                        </a>
+                    </form>
+                </div>
+            </div>
+        <?php endif; ?>
+        
         <div class="card mb-4">
             <div class="card-header">
                 <h5 class="mb-0">Carga Masiva de Estudiantes</h5>
@@ -465,6 +563,10 @@ $estudiantes = $stmt->fetchAll();
                                         </td>
                                         <td class="text-center">
                                             <div class="btn-group" role="group">
+                                                <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php?asignar_asignaturas=<?php echo $estudiante['id']; ?>" 
+                                                   class="btn btn-sm btn-success" title="Asignar asignaturas">
+                                                    <i class="bi bi-plus-circle"></i>
+                                                </a>
                                                 <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php?editar=<?php echo $estudiante['id']; ?>" 
                                                    class="btn btn-sm btn-primary" title="Editar">
                                                     <i class="bi bi-pencil"></i>

@@ -22,17 +22,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     if (empty($carrera_id) || empty($docente_id) || empty($nombre) || empty($codigo)) {
         $error = 'Por favor, complete todos los campos requeridos';
     } else {
-        // Verificar que el docente esté conectado a la carrera
-        $stmt = $pdo->prepare("SELECT carrera_id FROM usuarios WHERE id = ? AND tipo = 'docente'");
-        $stmt->execute([$docente_id]);
-        $docente = $stmt->fetch();
+        // Verificar que el docente esté conectado a la carrera (usando docentes_carreras)
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*) as total 
+            FROM docentes_carreras 
+            WHERE docente_id = ? AND carrera_id = ? AND activo = 1
+        ");
+        $stmt->execute([$docente_id, $carrera_id]);
+        $result = $stmt->fetch();
         
-        if (!$docente) {
-            $error = 'El docente seleccionado no existe o no es válido';
-        } elseif (empty($docente['carrera_id'])) {
-            $error = 'El docente seleccionado no tiene una carrera asignada. Por favor, asigne una carrera al docente primero.';
-        } elseif ($docente['carrera_id'] != $carrera_id) {
-            $error = 'El docente seleccionado no está asociado a la carrera seleccionada';
+        if ($result['total'] == 0) {
+            $error = 'El docente seleccionado no está asociado a la carrera seleccionada. Por favor, asigne la carrera al docente primero.';
         } else {
             try {
                 $stmt = $pdo->prepare("
@@ -64,16 +64,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
         $error = 'Por favor, complete todos los campos requeridos';
     } else {
         // Verificar que el docente esté conectado a la carrera
-        $stmt = $pdo->prepare("SELECT carrera_id FROM usuarios WHERE id = ? AND tipo = 'docente'");
-        $stmt->execute([$docente_id]);
-        $docente = $stmt->fetch();
+        $stmt = $pdo->prepare("
+            SELECT dc.carrera_id 
+            FROM docentes_carreras dc
+            WHERE dc.docente_id = ? AND dc.carrera_id = ? AND dc.activo = 1
+        ");
+        $stmt->execute([$docente_id, $carrera_id]);
+        $docente_carrera = $stmt->fetch();
         
-        if (!$docente) {
-            $error = 'El docente seleccionado no existe o no es válido';
-        } elseif (empty($docente['carrera_id'])) {
-            $error = 'El docente seleccionado no tiene una carrera asignada. Por favor, asigne una carrera al docente primero.';
-        } elseif ($docente['carrera_id'] != $carrera_id) {
-            $error = 'El docente seleccionado no está asociado a la carrera seleccionada';
+        if (!$docente_carrera) {
+            $error = 'El docente seleccionado no está asociado a la carrera seleccionada. Por favor, asigne la carrera al docente primero.';
         } else {
             try {
                 $stmt = $pdo->prepare("
@@ -133,25 +133,65 @@ if (isset($_GET['editar'])) {
 $stmt = $pdo->query("SELECT * FROM carreras WHERE activa = 1 ORDER BY nombre");
 $carreras = $stmt->fetchAll();
 
-// Obtener docentes
-$stmt = $pdo->query("SELECT * FROM usuarios WHERE tipo = 'docente' AND activo = 1 ORDER BY apellido, nombre");
+// Obtener docentes (con sus carreras asociadas)
+$stmt = $pdo->query("
+    SELECT DISTINCT u.*, 
+           GROUP_CONCAT(DISTINCT c.nombre ORDER BY c.nombre SEPARATOR ', ') as carreras_nombres
+    FROM usuarios u
+    LEFT JOIN docentes_carreras dc ON u.id = dc.docente_id AND dc.activo = 1
+    LEFT JOIN carreras c ON dc.carrera_id = c.id
+    WHERE u.tipo = 'docente' AND u.activo = 1
+    GROUP BY u.id
+    ORDER BY u.apellido, u.nombre
+");
 $docentes = $stmt->fetchAll();
 
+// Si se pasa docente_id como parámetro, filtrar asignaturas por ese docente
+$docente_filtro = $_GET['docente_id'] ?? null;
+
 // Obtener todas las asignaturas con información relacionada
-$stmt = $pdo->query("
+$sql = "
     SELECT a.*, c.nombre as carrera_nombre, c.codigo as carrera_codigo,
            u.nombre as docente_nombre, u.apellido as docente_apellido, u.email as docente_email
     FROM asignaturas a
     JOIN carreras c ON a.carrera_id = c.id
     JOIN usuarios u ON a.docente_id = u.id
-    ORDER BY c.nombre, a.nombre
-");
+    WHERE 1=1
+";
+$params = [];
+
+if ($docente_filtro) {
+    $sql .= " AND a.docente_id = ?";
+    $params[] = $docente_filtro;
+}
+
+$sql .= " ORDER BY c.nombre, a.nombre";
+
+if (!empty($params)) {
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+} else {
+    $stmt = $pdo->query($sql);
+}
 $asignaturas = $stmt->fetchAll();
 ?>
 
 <div class="row mb-4">
     <div class="col-12">
         <h2>Gestión de Asignaturas</h2>
+        <?php if ($docente_filtro): 
+            $stmt = $pdo->prepare("SELECT nombre, apellido, email FROM usuarios WHERE id = ?");
+            $stmt->execute([$docente_filtro]);
+            $docente_info = $stmt->fetch();
+        ?>
+            <div class="alert alert-info">
+                <i class="bi bi-info-circle"></i> 
+                Mostrando asignaturas del docente: <strong><?php echo htmlspecialchars($docente_info['apellido'] . ', ' . $docente_info['nombre']); ?></strong>
+                <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php" class="btn btn-sm btn-secondary ms-2">
+                    <i class="bi bi-x-circle"></i> Quitar filtro
+                </a>
+            </div>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -195,8 +235,19 @@ $asignaturas = $stmt->fetchAll();
                             <?php foreach ($docentes as $docente): ?>
                                 <option value="<?php echo $docente['id']; ?>"
                                         data-carrera-id="<?php echo $docente['carrera_id']; ?>"
-                                        <?php echo ($asignatura_editar && $asignatura_editar['docente_id'] == $docente['id']) ? 'selected' : ''; ?>>
+                                        <?php 
+                                        $selected = false;
+                                        if ($asignatura_editar && $asignatura_editar['docente_id'] == $docente['id']) {
+                                            $selected = true;
+                                        } elseif ($docente_filtro && $docente_filtro == $docente['id']) {
+                                            $selected = true;
+                                        }
+                                        echo $selected ? 'selected' : ''; 
+                                        ?>>
                                     <?php echo htmlspecialchars($docente['apellido'] . ', ' . $docente['nombre'] . ' (' . $docente['email'] . ')'); ?>
+                                    <?php if ($docente['carreras_nombres']): ?>
+                                        - Carreras: <?php echo htmlspecialchars($docente['carreras_nombres']); ?>
+                                    <?php endif; ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
