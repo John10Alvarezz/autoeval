@@ -1,3 +1,9 @@
+<?php
+// Incluir funciones de notificaciones si el usuario está autenticado
+if (isset($_SESSION['usuario_id'])) {
+    require_once BASE_PATH . 'includes/notificaciones.php';
+}
+?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -72,6 +78,58 @@
                                 </ul>
                             </li>
                         <?php endif; ?>
+                        <?php if (isset($_SESSION['usuario_id'])): 
+                            $notificaciones_count = contarNotificacionesNoLeidas($_SESSION['usuario_id']);
+                            $notificaciones = obtenerNotificacionesNoLeidas($_SESSION['usuario_id']);
+                        ?>
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" id="notificacionesDropdown" role="button" data-bs-toggle="dropdown">
+                                <i class="bi bi-bell"></i>
+                                <?php if ($notificaciones_count > 0): ?>
+                                    <span class="badge bg-danger rounded-pill"><?php echo $notificaciones_count; ?></span>
+                                <?php endif; ?>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-end" style="min-width: 300px; max-height: 400px; overflow-y: auto;">
+                                <li class="dropdown-header">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Notificaciones</span>
+                                        <?php if ($notificaciones_count > 0): ?>
+                                            <button type="button" class="btn btn-sm btn-link p-0" onclick="marcarTodasLeidas()">
+                                                Marcar todas como leídas
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
+                                </li>
+                                <?php if (empty($notificaciones)): ?>
+                                    <li><span class="dropdown-item-text text-muted">No hay notificaciones nuevas</span></li>
+                                <?php else: ?>
+                                    <?php foreach ($notificaciones as $notif): ?>
+                                        <li>
+                                            <a class="dropdown-item <?php echo !$notif['leida'] ? 'bg-light' : ''; ?>" 
+                                               href="<?php echo $notif['enlace'] ? BASE_URL . $notif['enlace'] : '#'; ?>"
+                                               onclick="marcarNotificacionLeida(<?php echo $notif['id']; ?>)">
+                                                <div class="d-flex">
+                                                    <div class="flex-shrink-0">
+                                                        <i class="bi bi-<?php 
+                                                            echo $notif['tipo'] === 'success' ? 'check-circle text-success' : 
+                                                                ($notif['tipo'] === 'warning' ? 'exclamation-triangle text-warning' : 
+                                                                ($notif['tipo'] === 'danger' ? 'x-circle text-danger' : 'info-circle text-info')); 
+                                                        ?>"></i>
+                                                    </div>
+                                                    <div class="flex-grow-1 ms-2">
+                                                        <div class="fw-bold"><?php echo htmlspecialchars($notif['titulo']); ?></div>
+                                                        <small class="text-muted"><?php echo htmlspecialchars($notif['mensaje']); ?></small>
+                                                        <div class="text-muted" style="font-size: 0.75rem;">
+                                                            <?php echo date('d/m/Y H:i', strtotime($notif['created_at'])); ?>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </a>
+                                        </li>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </ul>
+                        </li>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
                                 <i class="bi bi-person-circle"></i> <?php echo htmlspecialchars($_SESSION['usuario_nombre']); ?>
@@ -82,6 +140,7 @@
                                 <li><a class="dropdown-item" href="<?php echo BASE_URL; ?>logout.php">Cerrar Sesión</a></li>
                             </ul>
                         </li>
+                        <?php endif; ?>
                     <?php else: ?>
                         <li class="nav-item">
                             <a class="nav-link" href="<?php echo BASE_URL; ?>login.php">Iniciar Sesión</a>
@@ -93,4 +152,29 @@
     </nav>
     
     <main class="container-fluid py-4">
+    
+    <script>
+    function marcarNotificacionLeida(notificacionId) {
+        fetch('<?php echo BASE_URL; ?>ajax/marcar_notificacion.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: 'id=' + notificacionId
+        }).then(() => {
+            location.reload();
+        });
+    }
+    
+    function marcarTodasLeidas() {
+        fetch('<?php echo BASE_URL; ?>ajax/marcar_todas_notificaciones.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+            }
+        }).then(() => {
+            location.reload();
+        });
+    }
+    </script>
 

@@ -29,6 +29,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
         
         if (!$docente) {
             $error = 'El docente seleccionado no existe o no es válido';
+        } elseif (empty($docente['carrera_id'])) {
+            $error = 'El docente seleccionado no tiene una carrera asignada. Por favor, asigne una carrera al docente primero.';
         } elseif ($docente['carrera_id'] != $carrera_id) {
             $error = 'El docente seleccionado no está asociado a la carrera seleccionada';
         } else {
@@ -68,6 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
         
         if (!$docente) {
             $error = 'El docente seleccionado no existe o no es válido';
+        } elseif (empty($docente['carrera_id'])) {
+            $error = 'El docente seleccionado no tiene una carrera asignada. Por favor, asigne una carrera al docente primero.';
         } elseif ($docente['carrera_id'] != $carrera_id) {
             $error = 'El docente seleccionado no está asociado a la carrera seleccionada';
         } else {

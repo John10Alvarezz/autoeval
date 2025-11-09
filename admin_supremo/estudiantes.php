@@ -205,8 +205,9 @@ if (isset($_GET['editar'])) {
 $stmt = $pdo->query("SELECT * FROM carreras WHERE activa = 1 ORDER BY nombre");
 $carreras = $stmt->fetchAll();
 
-// Filtro por carrera
+// Filtros y búsqueda
 $carrera_filtro = $_GET['carrera_filtro'] ?? null;
+$busqueda = sanitizar($_GET['busqueda'] ?? '');
 
 // Obtener todos los estudiantes con información relacionada
 $sql = "
@@ -222,6 +223,15 @@ $params = [];
 if ($carrera_filtro) {
     $sql .= " AND u.carrera_id = ?";
     $params[] = $carrera_filtro;
+}
+
+if ($busqueda) {
+    $sql .= " AND (u.nombre LIKE ? OR u.apellido LIKE ? OR u.email LIKE ? OR u.rut LIKE ?)";
+    $busqueda_param = "%$busqueda%";
+    $params[] = $busqueda_param;
+    $params[] = $busqueda_param;
+    $params[] = $busqueda_param;
+    $params[] = $busqueda_param;
 }
 
 $sql .= " GROUP BY u.id ORDER BY u.apellido, u.nombre";
@@ -386,30 +396,46 @@ $estudiantes = $stmt->fetchAll();
         </div>
         
         <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
+            <div class="card-header">
                 <h5 class="mb-0">Lista de Estudiantes (<?php echo count($estudiantes); ?>)</h5>
-                <form method="GET" action="" class="d-inline">
-                    <div class="input-group" style="width: 250px;">
-                        <select class="form-select form-select-sm" name="carrera_filtro" onchange="this.form.submit()">
-                            <option value="">Todas las carreras</option>
-                            <?php foreach ($carreras as $carrera): ?>
-                                <option value="<?php echo $carrera['id']; ?>" 
-                                        <?php echo ($carrera_filtro == $carrera['id']) ? 'selected' : ''; ?>>
-                                    <?php echo htmlspecialchars($carrera['nombre']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                        <?php if ($carrera_filtro): ?>
-                            <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php" class="btn btn-sm btn-outline-secondary">
-                                <i class="bi bi-x"></i>
+            </div>
+            <div class="card-body">
+                <form method="GET" action="" class="mb-3">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label for="carrera_filtro" class="form-label">Filtrar por Carrera</label>
+                            <select class="form-select" id="carrera_filtro" name="carrera_filtro" onchange="this.form.submit()">
+                                <option value="">Todas las carreras</option>
+                                <?php foreach ($carreras as $carrera): ?>
+                                    <option value="<?php echo $carrera['id']; ?>" 
+                                            <?php echo ($carrera_filtro == $carrera['id']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($carrera['nombre']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="busqueda" class="form-label">Buscar</label>
+                            <input type="text" class="form-control" id="busqueda" name="busqueda" 
+                                   value="<?php echo htmlspecialchars($busqueda); ?>" 
+                                   placeholder="Buscar por nombre, apellido, email o RUT">
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary w-100">
+                                <i class="bi bi-search"></i> Buscar
+                            </button>
+                        </div>
+                        <?php if ($carrera_filtro || $busqueda): ?>
+                        <div class="col-12">
+                            <a href="<?php echo strtok($_SERVER["REQUEST_URI"], '?'); ?>" class="btn btn-sm btn-secondary">
+                                <i class="bi bi-x-circle"></i> Limpiar filtros
                             </a>
+                        </div>
                         <?php endif; ?>
                     </div>
                 </form>
-            </div>
-            <div class="card-body">
                 <?php if (empty($estudiantes)): ?>
-                    <p class="text-muted">No hay estudiantes registrados<?php echo $carrera_filtro ? ' para esta carrera' : ''; ?>.</p>
+                    <p class="text-muted">No hay estudiantes registrados<?php echo ($carrera_filtro || $busqueda) ? ' con los filtros aplicados' : ''; ?>.</p>
                 <?php else: ?>
                     <div class="table-responsive">
                         <table class="table table-hover table-striped">

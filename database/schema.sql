@@ -158,6 +158,20 @@ CREATE TABLE IF NOT EXISTS sesiones (
     FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Tabla de notificaciones
+CREATE TABLE IF NOT EXISTS notificaciones (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT NOT NULL,
+    tipo ENUM('info', 'success', 'warning', 'danger') DEFAULT 'info',
+    titulo VARCHAR(255) NOT NULL,
+    mensaje TEXT NOT NULL,
+    leida BOOLEAN DEFAULT FALSE,
+    enlace VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+    INDEX idx_usuario_leida (usuario_id, leida)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Insertar usuario admin por defecto (password: admin123 - debe cambiarse)
 -- Hash generado para la contraseña "admin123"
 INSERT INTO usuarios (email, password, nombre, apellido, tipo, primera_vez) VALUES 

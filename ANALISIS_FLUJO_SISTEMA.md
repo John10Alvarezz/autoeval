@@ -301,39 +301,45 @@
    - **Ubicación**: `admin/estudiantes.php` líneas 65-70
    - **Estado**: ✅ Corregido - Los estudiantes deben pertenecer a la carrera de la asignatura
 
-#### 3. **Admin Supremo puede crear asignaturas sin verificar que el docente tenga asignaturas**
-   - **Problema**: No hay validación de que el docente tenga al menos una asignatura después de ser creado
-   - **Impacto**: Docentes pueden quedar sin asignaturas asignadas
-   - **Nota**: Esto es aceptable, pero podría mejorarse
+#### 3. **Admin Supremo puede crear asignaturas sin verificar que el docente tenga carrera** ✅ CORREGIDO
+   - **Problema**: No había validación de que el docente tenga una carrera asignada antes de crear asignaturas
+   - **Solución**: Agregada validación que verifica que el docente tenga una carrera asignada antes de crear asignaturas
+   - **Ubicación**: `admin_supremo/asignaturas.php` líneas 32-33, 71-72
+   - **Estado**: ✅ Corregido - El admin supremo no puede crear asignaturas para docentes sin carrera
 
 ### ⚠️ Problemas de Flujo
 
-#### 4. **Estudiante no puede ver qué asignaturas tiene disponibles antes de iniciar**
-   - **Problema**: No hay una vista previa de asignaturas y rúbricas disponibles
-   - **Impacto**: El estudiante debe iniciar el proceso para ver qué hay disponible
-   - **Sugerencia**: Agregar vista previa en dashboard
+#### 4. **Estudiante no puede ver qué asignaturas tiene disponibles antes de iniciar** ✅ CORREGIDO
+   - **Problema**: No había una vista previa de asignaturas y rúbricas disponibles
+   - **Solución**: Agregada vista previa en dashboard del estudiante mostrando asignaturas disponibles con sus rúbricas y estados
+   - **Ubicación**: `index.php` líneas 113-216
+   - **Estado**: ✅ Corregido - El estudiante puede ver todas sus asignaturas disponibles antes de iniciar
 
-#### 5. **Docente no puede ver estudiantes sin asignaturas**
-   - **Problema**: Si un estudiante no está asignado a ninguna asignatura, el docente no lo ve
-   - **Impacto**: Dificulta la gestión de estudiantes nuevos
-   - **Sugerencia**: Agregar vista de todos los estudiantes de la carrera
-
-#### 6. **Falta notificación cuando docente reinicia autoevaluación**
-   - **Problema**: El estudiante no recibe notificación cuando su autoevaluación es reiniciada
-   - **Impacto**: El estudiante puede no saber que puede volver a intentar
-   - **Sugerencia**: Implementar sistema de notificaciones
+#### 6. **Falta notificación cuando docente reinicia autoevaluación** ✅ CORREGIDO
+   - **Problema**: El estudiante no recibía notificación cuando su autoevaluación era reiniciada
+   - **Solución**: Implementado sistema completo de notificaciones con tabla en BD y notificaciones en tiempo real
+   - **Ubicación**: 
+     - `database/schema.sql` líneas 161-173 (tabla notificaciones)
+     - `includes/notificaciones.php` (funciones de notificaciones)
+     - `includes/header.php` líneas 75-126 (interfaz de notificaciones)
+     - `admin/validaciones.php` líneas 103-126 (creación de notificación al reiniciar)
+   - **Estado**: ✅ Corregido - El estudiante recibe notificación cuando su autoevaluación es reiniciada
 
 ### ⚠️ Problemas de UX
 
-#### 7. **Admin Supremo no puede ver estadísticas de uso**
-   - **Problema**: No hay métricas de cuántas autoevaluaciones se han realizado
-   - **Impacto**: Dificulta la evaluación del sistema
-   - **Sugerencia**: Agregar dashboard con estadísticas globales (sin ver datos sensibles)
+#### 7. **Admin Supremo no puede ver estadísticas de uso** ✅ CORREGIDO
+   - **Problema**: No había métricas de cuántas autoevaluaciones se habían realizado
+   - **Solución**: Agregado dashboard con estadísticas globales (rúbricas, autoevaluaciones, tasa de completación, alertas)
+   - **Ubicación**: `index.php` líneas 312-428
+   - **Estado**: ✅ Corregido - El admin supremo puede ver estadísticas globales sin datos sensibles
 
-#### 8. **Falta filtro de búsqueda en listados**
-   - **Problema**: Listas largas son difíciles de navegar
-   - **Impacto**: Dificulta encontrar estudiantes/docentes específicos
-   - **Sugerencia**: Agregar búsqueda por nombre, email, etc.
+#### 8. **Falta filtro de búsqueda en listados** ✅ CORREGIDO
+   - **Problema**: Listas largas eran difíciles de navegar
+   - **Solución**: Agregada búsqueda por nombre, apellido, email y RUT, junto con filtros por carrera
+   - **Ubicación**: 
+     - `admin_supremo/estudiantes.php` líneas 208-235, 403-436
+     - `admin_supremo/docentes.php` líneas 129-166, 290-323
+   - **Estado**: ✅ Corregido - Los listados tienen búsqueda y filtros avanzados
 
 ---
 

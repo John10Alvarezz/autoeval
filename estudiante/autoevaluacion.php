@@ -2,29 +2,13 @@
 require_once '../config/config.php';
 validarTipoUsuario(['estudiante']);
 
-$titulo = 'Autoevaluación';
-include '../includes/header.php';
-
 $pdo = getDBConnection();
 $estudiante_id = $_SESSION['usuario_id'];
 
 $error = '';
 $mensaje = '';
 
-// Obtener asignaturas del estudiante
-$stmt = $pdo->prepare("
-    SELECT a.*, c.nombre as carrera_nombre, r.id as rubrica_id, r.nombre as rubrica_nombre
-    FROM estudiantes_asignaturas ea
-    JOIN asignaturas a ON ea.asignatura_id = a.id
-    JOIN carreras c ON a.carrera_id = c.id
-    LEFT JOIN rubricas r ON r.asignatura_id = a.id AND r.activa = 1
-    WHERE ea.estudiante_id = ? AND ea.activo = 1 AND a.activa = 1
-    ORDER BY c.nombre, a.nombre
-");
-$stmt->execute([$estudiante_id]);
-$asignaturas = $stmt->fetchAll();
-
-// Iniciar autoevaluación
+// Iniciar autoevaluación (procesar antes de incluir header para evitar problemas con redirects)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'iniciar') {
     $asignatura_id = $_POST['asignatura_id'] ?? null;
     $rubrica_id = $_POST['rubrica_id'] ?? null;
@@ -92,6 +76,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
         $error = 'Por favor, seleccione una asignatura y rúbrica';
     }
 }
+
+// Obtener asignaturas del estudiante (después de procesar POST para evitar problemas con redirects)
+$stmt = $pdo->prepare("
+    SELECT a.*, c.nombre as carrera_nombre, r.id as rubrica_id, r.nombre as rubrica_nombre
+    FROM estudiantes_asignaturas ea
+    JOIN asignaturas a ON ea.asignatura_id = a.id
+    JOIN carreras c ON a.carrera_id = c.id
+    LEFT JOIN rubricas r ON r.asignatura_id = a.id AND r.activa = 1
+    WHERE ea.estudiante_id = ? AND ea.activo = 1 AND a.activa = 1
+    ORDER BY c.nombre, a.nombre
+");
+$stmt->execute([$estudiante_id]);
+$asignaturas = $stmt->fetchAll();
+
+// Incluir header después de procesar POST (para que los redirects funcionen)
+$titulo = 'Autoevaluación';
+include '../includes/header.php';
 ?>
 
 <div class="row mb-4">

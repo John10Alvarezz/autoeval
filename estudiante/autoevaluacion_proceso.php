@@ -2,13 +2,12 @@
 require_once '../config/config.php';
 validarTipoUsuario(['estudiante']);
 
-$titulo = 'Autoevaluación en Proceso';
-include '../includes/header.php';
-
 $pdo = getDBConnection();
 $estudiante_id = $_SESSION['usuario_id'];
 $autoeval_id = $_GET['id'] ?? null;
+$error = '';
 
+// Validaciones y redirects (antes de incluir header)
 if (!$autoeval_id) {
     header('Location: ' . BASE_URL . 'estudiante/autoevaluacion.php');
     exit();
@@ -141,6 +140,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
         }
     }
 }
+
+// Incluir header después de procesar POST y validaciones (para que los redirects funcionen)
+$titulo = 'Autoevaluación en Proceso';
+include '../includes/header.php';
 
 // Calcular progreso
 $total_criterios = count($criterios);

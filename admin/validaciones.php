@@ -100,8 +100,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
                             ");
                             $stmt->execute([AUTOEVAL_TIME_LIMIT, $autoeval_id]);
                             
+                            // Obtener información del estudiante para notificación
+                            $stmt = $pdo->prepare("
+                                SELECT u.id as estudiante_id, u.nombre, u.apellido, 
+                                       asig.nombre as asignatura_nombre, r.nombre as rubrica_nombre
+                                FROM autoevaluaciones a
+                                JOIN usuarios u ON a.estudiante_id = u.id
+                                JOIN asignaturas asig ON a.asignatura_id = asig.id
+                                JOIN rubricas r ON a.rubrica_id = r.id
+                                WHERE a.id = ?
+                            ");
+                            $stmt->execute([$autoeval_id]);
+                            $info_autoeval = $stmt->fetch();
+                            
+                            if ($info_autoeval) {
+                                // Crear notificación para el estudiante
+                                require_once '../includes/notificaciones.php';
+                                crearNotificacion(
+                                    $info_autoeval['estudiante_id'],
+                                    'Autoevaluación Reiniciada',
+                                    "Su autoevaluación de {$info_autoeval['asignatura_nombre']} ({$info_autoeval['rubrica_nombre']}) ha sido reiniciada. Puede volver a iniciar el proceso desde su perfil.",
+                                    'success',
+                                    'estudiante/autoevaluacion.php'
+                                );
+                            }
+                            
                             $pdo->commit();
-                            $mensaje = 'Autoevaluación reiniciada exitosamente. El estudiante puede volver a iniciar el proceso desde su perfil.';
+                            $mensaje = 'Autoevaluación reiniciada exitosamente. El estudiante ha sido notificado y puede volver a iniciar el proceso desde su perfil.';
                         } catch (PDOException $e) {
                             $pdo->rollBack();
                             error_log("Error al reiniciar autoevaluación: " . $e->getMessage());

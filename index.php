@@ -84,7 +84,7 @@ if ($usuario_tipo === 'estudiante') {
     </div>
     
     <?php if ($ultima_autoeval): ?>
-        <div class="card">
+        <div class="card mb-4">
             <div class="card-header">
                 <h5 class="mb-0">Última Autoevaluación</h5>
             </div>
@@ -106,6 +106,112 @@ if ($usuario_tipo === 'estudiante') {
                    class="btn btn-primary">
                     Ver Detalles
                 </a>
+            </div>
+        </div>
+    <?php endif; ?>
+    
+    <?php
+    // Vista previa de asignaturas disponibles
+    $estudiante_id = $_SESSION['usuario_id']; // Definir variable para uso en consulta
+    $stmt = $pdo->prepare("
+        SELECT DISTINCT a.id, a.nombre as asignatura_nombre, c.nombre as carrera_nombre,
+               r.id as rubrica_id, r.nombre as rubrica_nombre,
+               (SELECT estado FROM autoevaluaciones 
+                WHERE estudiante_id = ? AND asignatura_id = a.id AND rubrica_id = r.id 
+                ORDER BY created_at DESC LIMIT 1) as estado_autoeval
+        FROM estudiantes_asignaturas ea
+        JOIN asignaturas a ON ea.asignatura_id = a.id
+        JOIN carreras c ON a.carrera_id = c.id
+        LEFT JOIN rubricas r ON r.asignatura_id = a.id AND r.activa = 1
+        WHERE ea.estudiante_id = ? AND ea.activo = 1 AND a.activa = 1
+        ORDER BY c.nombre, a.nombre
+    ");
+    $stmt->execute([$estudiante_id, $estudiante_id]);
+    $asignaturas_disponibles = $stmt->fetchAll();
+    
+    // Agrupar por asignatura
+    $asignaturas_agrupadas = [];
+    foreach ($asignaturas_disponibles as $item) {
+        if (!isset($asignaturas_agrupadas[$item['id']])) {
+            $asignaturas_agrupadas[$item['id']] = [
+                'id' => $item['id'],
+                'nombre' => $item['asignatura_nombre'],
+                'carrera' => $item['carrera_nombre'],
+                'rubricas' => []
+            ];
+        }
+        if ($item['rubrica_id']) {
+            $asignaturas_agrupadas[$item['id']]['rubricas'][] = [
+                'id' => $item['rubrica_id'],
+                'nombre' => $item['rubrica_nombre'],
+                'estado' => $item['estado_autoeval']
+            ];
+        }
+    }
+    ?>
+    
+    <?php if (!empty($asignaturas_agrupadas)): ?>
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Asignaturas Disponibles</h5>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Asignaturas a las que está inscrito y sus rúbricas disponibles:</p>
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Carrera</th>
+                                <th>Asignatura</th>
+                                <th>Rúbricas Disponibles</th>
+                                <th>Estado</th>
+                                <th>Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($asignaturas_agrupadas as $asig): ?>
+                                <?php if (!empty($asig['rubricas'])): ?>
+                                    <?php foreach ($asig['rubricas'] as $rubrica): ?>
+                                        <tr>
+                                            <td><?php echo htmlspecialchars($asig['carrera']); ?></td>
+                                            <td><?php echo htmlspecialchars($asig['nombre']); ?></td>
+                                            <td><?php echo htmlspecialchars($rubrica['nombre']); ?></td>
+                                            <td>
+                                                <?php if ($rubrica['estado'] === 'completada'): ?>
+                                                    <span class="badge bg-success">Completada</span>
+                                                <?php elseif ($rubrica['estado'] === 'incompleta'): ?>
+                                                    <span class="badge bg-warning">Pendiente</span>
+                                                <?php elseif ($rubrica['estado'] === 'en_proceso' || $rubrica['estado'] === 'pausada'): ?>
+                                                    <span class="badge bg-info">En Proceso</span>
+                                                <?php else: ?>
+                                                    <span class="badge bg-secondary">Disponible</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <?php if ($rubrica['estado'] === 'completada'): ?>
+                                                    <span class="text-muted">Ya completada</span>
+                                                <?php elseif ($rubrica['estado'] === 'incompleta'): ?>
+                                                    <span class="text-warning">Contacte a su docente</span>
+                                                <?php else: ?>
+                                                    <a href="<?php echo BASE_URL; ?>estudiante/autoevaluacion.php" 
+                                                       class="btn btn-sm btn-primary">
+                                                        Iniciar
+                                                    </a>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr>
+                                        <td><?php echo htmlspecialchars($asig['carrera']); ?></td>
+                                        <td><?php echo htmlspecialchars($asig['nombre']); ?></td>
+                                        <td colspan="3" class="text-muted">Sin rúbricas disponibles</td>
+                                    </tr>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     <?php endif; ?>
@@ -203,6 +309,34 @@ if ($usuario_tipo === 'estudiante') {
     
     $stmt = $pdo->query("SELECT COUNT(*) as total FROM usuarios WHERE tipo = 'estudiante'");
     $total_estudiantes = $stmt->fetch()['total'];
+    
+    // Estadísticas de uso (sin datos sensibles)
+    $stmt = $pdo->query("SELECT COUNT(*) as total FROM autoevaluaciones");
+    $total_autoevaluaciones = $stmt->fetch()['total'];
+    
+    $stmt = $pdo->query("SELECT COUNT(*) as total FROM autoevaluaciones WHERE estado = 'completada'");
+    $autoevaluaciones_completadas = $stmt->fetch()['total'];
+    
+    $stmt = $pdo->query("SELECT COUNT(*) as total FROM rubricas");
+    $total_rubricas = $stmt->fetch()['total'];
+    
+    // Docentes sin asignaturas
+    $stmt = $pdo->query("
+        SELECT COUNT(DISTINCT u.id) as total 
+        FROM usuarios u
+        LEFT JOIN asignaturas a ON u.id = a.docente_id
+        WHERE u.tipo = 'docente' AND a.id IS NULL
+    ");
+    $docentes_sin_asignaturas = $stmt->fetch()['total'];
+    
+    // Estudiantes sin asignaturas
+    $stmt = $pdo->query("
+        SELECT COUNT(DISTINCT u.id) as total 
+        FROM usuarios u
+        LEFT JOIN estudiantes_asignaturas ea ON u.id = ea.estudiante_id
+        WHERE u.tipo = 'estudiante' AND ea.id IS NULL
+    ");
+    $estudiantes_sin_asignaturas = $stmt->fetch()['total'];
     ?>
     <div class="row mb-4">
         <div class="col-md-3 mb-3">
@@ -238,6 +372,61 @@ if ($usuario_tipo === 'estudiante') {
             </div>
         </div>
     </div>
+    
+    <div class="row mb-4">
+        <div class="col-md-3 mb-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h5 class="card-title">Rúbricas</h5>
+                    <h2 class="text-primary"><?php echo $total_rubricas; ?></h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h5 class="card-title">Autoevaluaciones</h5>
+                    <h2 class="text-info"><?php echo $total_autoevaluaciones; ?></h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h5 class="card-title">Completadas</h5>
+                    <h2 class="text-success"><?php echo $autoevaluaciones_completadas; ?></h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h5 class="card-title">Tasa de Completación</h5>
+                    <h2 class="text-<?php echo ($total_autoevaluaciones > 0 && ($autoevaluaciones_completadas / $total_autoevaluaciones) >= 0.7) ? 'success' : 'warning'; ?>">
+                        <?php echo $total_autoevaluaciones > 0 ? number_format(($autoevaluaciones_completadas / $total_autoevaluaciones) * 100, 1) : 0; ?>%
+                    </h2>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <?php if ($docentes_sin_asignaturas > 0 || $estudiantes_sin_asignaturas > 0): ?>
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="alert alert-warning">
+                    <h5><i class="bi bi-exclamation-triangle"></i> Alertas del Sistema</h5>
+                    <ul class="mb-0">
+                        <?php if ($docentes_sin_asignaturas > 0): ?>
+                            <li><strong><?php echo $docentes_sin_asignaturas; ?></strong> docente(s) sin asignaturas asignadas</li>
+                        <?php endif; ?>
+                        <?php if ($estudiantes_sin_asignaturas > 0): ?>
+                            <li><strong><?php echo $estudiantes_sin_asignaturas; ?></strong> estudiante(s) sin asignaturas asignadas</li>
+                        <?php endif; ?>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
     
     <div class="row">
         <div class="col-md-6 mb-3">
