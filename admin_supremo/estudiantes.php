@@ -1,0 +1,468 @@
+<?php
+require_once '../config/config.php';
+validarTipoUsuario(['admin_supremo']);
+
+$titulo = 'Gestión de Estudiantes';
+include '../includes/header.php';
+
+$pdo = getDBConnection();
+
+$error = '';
+$mensaje = '';
+
+// Procesar carga masiva
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['archivo_csv']) && isset($_POST['accion']) && $_POST['accion'] === 'carga_masiva') {
+    $archivo = $_FILES['archivo_csv'];
+    $carrera_id = $_POST['carrera_id_carga'] ?? null;
+    
+    if ($archivo['error'] === UPLOAD_ERR_OK && $carrera_id) {
+        $tmp_name = $archivo['tmp_name'];
+        $handle = fopen($tmp_name, 'r');
+        
+        if ($handle !== false) {
+            try {
+                $pdo->beginTransaction();
+                $linea = 0;
+                $exitosos = 0;
+                $errores = 0;
+                $errores_detalle = [];
+                
+                while (($data = fgetcsv($handle, 1000, ',')) !== false) {
+                    $linea++;
+                    if ($linea === 1) continue; // Saltar encabezados
+                    
+                    if (count($data) >= 4) {
+                        $email = trim($data[0]);
+                        $nombre = trim($data[1]);
+                        $apellido = trim($data[2]);
+                        $rut = trim($data[3] ?? '');
+                        
+                        // Validar correo institucional
+                        if (strpos($email, DOMINIO_ESTUDIANTE) !== false) {
+                            // Verificar si el usuario existe
+                            $stmt = $pdo->prepare("SELECT id FROM usuarios WHERE email = ?");
+                            $stmt->execute([$email]);
+                            $usuario = $stmt->fetch();
+                            
+                            if (!$usuario) {
+                                // Crear usuario
+                                $password_hash = password_hash('TecUct2024', PASSWORD_DEFAULT);
+                                $stmt = $pdo->prepare("
+                                    INSERT INTO usuarios (email, password, nombre, apellido, rut, tipo, carrera_id, primera_vez) 
+                                    VALUES (?, ?, ?, ?, ?, 'estudiante', ?, 1)
+                                ");
+                                $stmt->execute([$email, $password_hash, $nombre, $apellido, $rut, $carrera_id]);
+                                $exitosos++;
+                            } else {
+                                // Actualizar carrera si es necesario
+                                $stmt = $pdo->prepare("UPDATE usuarios SET carrera_id = ? WHERE id = ?");
+                                $stmt->execute([$carrera_id, $usuario['id']]);
+                                $exitosos++;
+                            }
+                        } else {
+                            $errores++;
+                            $errores_detalle[] = "Línea $linea: Email inválido ($email)";
+                        }
+                    } else {
+                        $errores++;
+                        $errores_detalle[] = "Línea $linea: Formato incorrecto";
+                    }
+                }
+                
+                $pdo->commit();
+                $mensaje = "Carga completada: $exitosos estudiantes procesados, $errores errores.";
+                if (!empty($errores_detalle) && $errores <= 10) {
+                    $mensaje .= "<br><small>Errores: " . implode(', ', $errores_detalle) . "</small>";
+                }
+                fclose($handle);
+            } catch (PDOException $e) {
+                $pdo->rollBack();
+                error_log("Error en carga masiva: " . $e->getMessage());
+                $error = 'Error al procesar el archivo. Por favor, verifique el formato.';
+                if ($handle) fclose($handle);
+            }
+        } else {
+            $error = 'Error al leer el archivo';
+        }
+    } else {
+        $error = 'Error al subir el archivo o carrera no seleccionada';
+    }
+}
+
+// Crear nuevo estudiante
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'crear') {
+    $email = sanitizar($_POST['email'] ?? '');
+    $nombre = sanitizar($_POST['nombre'] ?? '');
+    $apellido = sanitizar($_POST['apellido'] ?? '');
+    $rut = sanitizar($_POST['rut'] ?? '');
+    $carrera_id = $_POST['carrera_id'] ?? null;
+    $password = $_POST['password'] ?? '';
+    
+    if (empty($email) || empty($nombre) || empty($apellido) || empty($carrera_id)) {
+        $error = 'Por favor, complete todos los campos requeridos';
+    } elseif (!validarCorreoInstitucional($email, 'estudiante')) {
+        $error = 'El correo debe ser del dominio @alu.uct.cl';
+    } elseif (empty($password) || strlen($password) < 8) {
+        $error = 'La contraseña debe tener al menos 8 caracteres';
+    } else {
+        try {
+            $password_hash = password_hash($password, PASSWORD_DEFAULT);
+            $stmt = $pdo->prepare("
+                INSERT INTO usuarios (email, password, nombre, apellido, rut, tipo, carrera_id, primera_vez) 
+                VALUES (?, ?, ?, ?, ?, 'estudiante', ?, 1)
+            ");
+            $stmt->execute([$email, $password_hash, $nombre, $apellido, $rut, $carrera_id]);
+            $mensaje = 'Estudiante creado exitosamente. Deberá cambiar su contraseña al iniciar sesión por primera vez.';
+        } catch (PDOException $e) {
+            error_log("Error al crear estudiante: " . $e->getMessage());
+            if (strpos($e->getMessage(), 'Duplicate entry') !== false) {
+                $error = 'El correo electrónico ya está registrado';
+            } else {
+                $error = 'Error al crear el estudiante';
+            }
+        }
+    }
+}
+
+// Actualizar estudiante
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'actualizar') {
+    $id = $_POST['id'] ?? null;
+    $nombre = sanitizar($_POST['nombre'] ?? '');
+    $apellido = sanitizar($_POST['apellido'] ?? '');
+    $rut = sanitizar($_POST['rut'] ?? '');
+    $carrera_id = $_POST['carrera_id'] ?? null;
+    $activo = isset($_POST['activo']) ? 1 : 0;
+    $password = $_POST['password'] ?? '';
+    
+    if (empty($id) || empty($nombre) || empty($apellido) || empty($carrera_id)) {
+        $error = 'Por favor, complete todos los campos requeridos';
+    } else {
+        try {
+            if (!empty($password)) {
+                if (strlen($password) < 8) {
+                    $error = 'La contraseña debe tener al menos 8 caracteres';
+                } else {
+                    $password_hash = password_hash($password, PASSWORD_DEFAULT);
+                    $stmt = $pdo->prepare("
+                        UPDATE usuarios 
+                        SET nombre = ?, apellido = ?, rut = ?, carrera_id = ?, activo = ?, password = ?, primera_vez = 1
+                        WHERE id = ?
+                    ");
+                    $stmt->execute([$nombre, $apellido, $rut, $carrera_id, $activo, $password_hash, $id]);
+                    $mensaje = 'Estudiante actualizado exitosamente. Deberá cambiar su contraseña al iniciar sesión.';
+                }
+            } else {
+                $stmt = $pdo->prepare("
+                    UPDATE usuarios 
+                    SET nombre = ?, apellido = ?, rut = ?, carrera_id = ?, activo = ?
+                    WHERE id = ?
+                ");
+                $stmt->execute([$nombre, $apellido, $rut, $carrera_id, $activo, $id]);
+                $mensaje = 'Estudiante actualizado exitosamente';
+            }
+        } catch (PDOException $e) {
+            error_log("Error al actualizar estudiante: " . $e->getMessage());
+            $error = 'Error al actualizar el estudiante';
+        }
+    }
+}
+
+// Eliminar estudiante
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'eliminar') {
+    $id = $_POST['id'] ?? null;
+    
+    if ($id) {
+        try {
+            // Verificar si hay autoevaluaciones asociadas
+            $stmt = $pdo->prepare("SELECT COUNT(*) as total FROM autoevaluaciones WHERE estudiante_id = ?");
+            $stmt->execute([$id]);
+            $result = $stmt->fetch();
+            
+            if ($result['total'] > 0) {
+                $error = 'No se puede eliminar el estudiante porque tiene autoevaluaciones asociadas';
+            } else {
+                $stmt = $pdo->prepare("DELETE FROM usuarios WHERE id = ? AND tipo = 'estudiante'");
+                $stmt->execute([$id]);
+                $mensaje = 'Estudiante eliminado exitosamente';
+            }
+        } catch (PDOException $e) {
+            error_log("Error al eliminar estudiante: " . $e->getMessage());
+            $error = 'Error al eliminar el estudiante';
+        }
+    }
+}
+
+// Obtener estudiante para editar
+$estudiante_editar = null;
+if (isset($_GET['editar'])) {
+    $id = $_GET['editar'];
+    $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE id = ? AND tipo = 'estudiante'");
+    $stmt->execute([$id]);
+    $estudiante_editar = $stmt->fetch();
+}
+
+// Obtener carreras
+$stmt = $pdo->query("SELECT * FROM carreras WHERE activa = 1 ORDER BY nombre");
+$carreras = $stmt->fetchAll();
+
+// Filtro por carrera
+$carrera_filtro = $_GET['carrera_filtro'] ?? null;
+
+// Obtener todos los estudiantes con información relacionada
+$sql = "
+    SELECT u.*, c.nombre as carrera_nombre, c.codigo as carrera_codigo,
+           COUNT(DISTINCT ea.asignatura_id) as total_asignaturas
+    FROM usuarios u
+    LEFT JOIN carreras c ON u.carrera_id = c.id
+    LEFT JOIN estudiantes_asignaturas ea ON u.id = ea.estudiante_id
+    WHERE u.tipo = 'estudiante'
+";
+$params = [];
+
+if ($carrera_filtro) {
+    $sql .= " AND u.carrera_id = ?";
+    $params[] = $carrera_filtro;
+}
+
+$sql .= " GROUP BY u.id ORDER BY u.apellido, u.nombre";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+$estudiantes = $stmt->fetchAll();
+?>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <h2>Gestión de Estudiantes</h2>
+    </div>
+</div>
+
+<?php if ($error): ?>
+    <div class="alert alert-danger"><?php echo $error; ?></div>
+<?php endif; ?>
+<?php if ($mensaje): ?>
+    <div class="alert alert-success"><?php echo $mensaje; ?></div>
+<?php endif; ?>
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><?php echo $estudiante_editar ? 'Editar Estudiante' : 'Nuevo Estudiante'; ?></h5>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="">
+                    <input type="hidden" name="accion" value="<?php echo $estudiante_editar ? 'actualizar' : 'crear'; ?>">
+                    <?php if ($estudiante_editar): ?>
+                        <input type="hidden" name="id" value="<?php echo $estudiante_editar['id']; ?>">
+                    <?php endif; ?>
+                    
+                    <?php if (!$estudiante_editar): ?>
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email <span class="text-danger">*</span></label>
+                            <input type="email" class="form-control" id="email" name="email" 
+                                   value="<?php echo htmlspecialchars($estudiante_editar['email'] ?? ''); ?>" 
+                                   placeholder="usuario@alu.uct.cl" required>
+                            <small class="text-muted">Debe ser del dominio @alu.uct.cl</small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="password" class="form-label">Contraseña Temporal <span class="text-danger">*</span></label>
+                            <input type="password" class="form-control" id="password" name="password" 
+                                   minlength="8" required>
+                            <small class="text-muted">Mínimo 8 caracteres. El estudiante deberá cambiarla al iniciar sesión.</small>
+                        </div>
+                    <?php else: ?>
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email</label>
+                            <input type="email" class="form-control" id="email" 
+                                   value="<?php echo htmlspecialchars($estudiante_editar['email']); ?>" readonly>
+                            <small class="text-muted">El email no se puede cambiar</small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="password" class="form-label">Nueva Contraseña (opcional)</label>
+                            <input type="password" class="form-control" id="password" name="password" 
+                                   minlength="8">
+                            <small class="text-muted">Dejar vacío para mantener la contraseña actual. Si se cambia, el estudiante deberá cambiarla al iniciar sesión.</small>
+                        </div>
+                    <?php endif; ?>
+                    
+                    <div class="mb-3">
+                        <label for="nombre" class="form-label">Nombre <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="nombre" name="nombre" 
+                               value="<?php echo htmlspecialchars($estudiante_editar['nombre'] ?? ''); ?>" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="apellido" class="form-label">Apellido <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="apellido" name="apellido" 
+                               value="<?php echo htmlspecialchars($estudiante_editar['apellido'] ?? ''); ?>" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="rut" class="form-label">RUT</label>
+                        <input type="text" class="form-control" id="rut" name="rut" 
+                               value="<?php echo htmlspecialchars($estudiante_editar['rut'] ?? ''); ?>">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="carrera_id" class="form-label">Carrera <span class="text-danger">*</span></label>
+                        <select class="form-select" id="carrera_id" name="carrera_id" required>
+                            <option value="">-- Seleccione una carrera --</option>
+                            <?php foreach ($carreras as $carrera): ?>
+                                <option value="<?php echo $carrera['id']; ?>"
+                                        <?php echo ($estudiante_editar && $estudiante_editar['carrera_id'] == $carrera['id']) ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($carrera['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <?php if ($estudiante_editar): ?>
+                        <div class="mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="activo" name="activo" 
+                                       <?php echo $estudiante_editar['activo'] ? 'checked' : ''; ?>>
+                                <label class="form-check-label" for="activo">
+                                    Estudiante Activo
+                                </label>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-<?php echo $estudiante_editar ? 'check' : 'plus'; ?>-circle"></i> 
+                        <?php echo $estudiante_editar ? 'Actualizar' : 'Crear'; ?> Estudiante
+                    </button>
+                    <?php if ($estudiante_editar): ?>
+                        <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php" class="btn btn-secondary">
+                            Cancelar
+                        </a>
+                    <?php endif; ?>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-8">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Carga Masiva de Estudiantes</h5>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="" enctype="multipart/form-data">
+                    <input type="hidden" name="accion" value="carga_masiva">
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="carrera_id_carga" class="form-label">Carrera <span class="text-danger">*</span></label>
+                            <select class="form-select" id="carrera_id_carga" name="carrera_id_carga" required>
+                                <option value="">-- Seleccione una carrera --</option>
+                                <?php foreach ($carreras as $carrera): ?>
+                                    <option value="<?php echo $carrera['id']; ?>">
+                                        <?php echo htmlspecialchars($carrera['nombre']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-6 mb-3">
+                            <label for="archivo_csv" class="form-label">Archivo CSV <span class="text-danger">*</span></label>
+                            <input type="file" class="form-control" id="archivo_csv" name="archivo_csv" 
+                                   accept=".csv,.xlsx,.xls" required>
+                            <small class="text-muted">
+                                Formato: email, nombre, apellido, rut<br>
+                                Los estudiantes deben tener correo @alu.uct.cl
+                            </small>
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-upload"></i> Cargar Estudiantes
+                    </button>
+                </form>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Lista de Estudiantes (<?php echo count($estudiantes); ?>)</h5>
+                <form method="GET" action="" class="d-inline">
+                    <div class="input-group" style="width: 250px;">
+                        <select class="form-select form-select-sm" name="carrera_filtro" onchange="this.form.submit()">
+                            <option value="">Todas las carreras</option>
+                            <?php foreach ($carreras as $carrera): ?>
+                                <option value="<?php echo $carrera['id']; ?>" 
+                                        <?php echo ($carrera_filtro == $carrera['id']) ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($carrera['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <?php if ($carrera_filtro): ?>
+                            <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-x"></i>
+                            </a>
+                        <?php endif; ?>
+                    </div>
+                </form>
+            </div>
+            <div class="card-body">
+                <?php if (empty($estudiantes)): ?>
+                    <p class="text-muted">No hay estudiantes registrados<?php echo $carrera_filtro ? ' para esta carrera' : ''; ?>.</p>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover table-striped">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Nombre</th>
+                                    <th>Email</th>
+                                    <th>Carrera</th>
+                                    <th class="text-center">Asignaturas</th>
+                                    <th class="text-center">Estado</th>
+                                    <th class="text-center">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($estudiantes as $estudiante): ?>
+                                    <tr>
+                                        <td><?php echo htmlspecialchars($estudiante['apellido'] . ', ' . $estudiante['nombre']); ?></td>
+                                        <td><?php echo htmlspecialchars($estudiante['email']); ?></td>
+                                        <td><?php echo htmlspecialchars($estudiante['carrera_nombre'] ?? 'Sin carrera'); ?></td>
+                                        <td class="text-center">
+                                            <span class="badge bg-info"><?php echo $estudiante['total_asignaturas']; ?></span>
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge bg-<?php echo $estudiante['activo'] ? 'success' : 'secondary'; ?>">
+                                                <?php echo $estudiante['activo'] ? 'Activo' : 'Inactivo'; ?>
+                                            </span>
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="btn-group" role="group">
+                                                <a href="<?php echo BASE_URL; ?>admin_supremo/estudiantes.php?editar=<?php echo $estudiante['id']; ?>" 
+                                                   class="btn btn-sm btn-primary" title="Editar">
+                                                    <i class="bi bi-pencil"></i>
+                                                </a>
+                                                <form method="POST" action="" style="display: inline;" 
+                                                      onsubmit="return confirm('¿Está seguro de eliminar este estudiante?');">
+                                                    <input type="hidden" name="accion" value="eliminar">
+                                                    <input type="hidden" name="id" value="<?php echo $estudiante['id']; ?>">
+                                                    <button type="submit" class="btn btn-sm btn-danger" title="Eliminar">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php include '../includes/footer.php'; ?>
+

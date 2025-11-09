@@ -1,0 +1,390 @@
+<?php
+require_once '../config/config.php';
+validarTipoUsuario(['docente', 'admin']);
+
+$titulo = 'Validación de Autoevaluaciones';
+include '../includes/header.php';
+
+$pdo = getDBConnection();
+$docente_id = $_SESSION['usuario_id'];
+
+$mensaje = '';
+$error = '';
+
+// Ajustar nota
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'ajustar') {
+    $autoeval_id = $_POST['autoeval_id'] ?? null;
+    $nota_ajustada = floatval($_POST['nota_ajustada'] ?? 0);
+    $comentario = sanitizar($_POST['comentario'] ?? '');
+    
+    if ($autoeval_id && $nota_ajustada >= 0) {
+        try {
+            // Verificar que la autoevaluación pertenece a una asignatura del docente
+            $stmt = $pdo->prepare("
+                SELECT a.* FROM autoevaluaciones a
+                JOIN asignaturas asig ON a.asignatura_id = asig.id
+                WHERE a.id = ? AND asig.docente_id = ?
+            ");
+            $stmt->execute([$autoeval_id, $docente_id]);
+            $autoeval = $stmt->fetch();
+            
+            if ($autoeval) {
+                $nota_final = $nota_ajustada > 0 ? $nota_ajustada : $autoeval['nota_autoevaluada'];
+                
+                $stmt = $pdo->prepare("
+                    UPDATE autoevaluaciones 
+                    SET nota_ajustada = ?, nota_final = ?, comentario_docente = ? 
+                    WHERE id = ?
+                ");
+                $stmt->execute([$nota_ajustada, $nota_final, $comentario, $autoeval_id]);
+                
+                $mensaje = 'Nota ajustada exitosamente';
+            } else {
+                $error = 'Autoevaluación no encontrada o no autorizada';
+            }
+        } catch (PDOException $e) {
+            error_log("Error al ajustar nota: " . $e->getMessage());
+            $error = 'Error al ajustar la nota. Por favor, intente nuevamente.';
+        }
+    } else {
+        $error = 'Datos inválidos';
+    }
+}
+
+// Pausar/reiniciar tiempo
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
+    if ($_POST['accion'] === 'pausar' || $_POST['accion'] === 'reiniciar') {
+        $autoeval_id = $_POST['autoeval_id'] ?? null;
+        
+        if ($autoeval_id) {
+            try {
+                $stmt = $pdo->prepare("
+                    SELECT a.* FROM autoevaluaciones a
+                    JOIN asignaturas asig ON a.asignatura_id = asig.id
+                    WHERE a.id = ? AND asig.docente_id = ?
+                ");
+                $stmt->execute([$autoeval_id, $docente_id]);
+                $autoeval = $stmt->fetch();
+                
+                if ($autoeval) {
+                    if ($_POST['accion'] === 'pausar') {
+                        $stmt = $pdo->prepare("
+                            UPDATE autoevaluaciones 
+                            SET estado = 'pausada', tiempo_pausa = NOW() 
+                            WHERE id = ?
+                        ");
+                        $stmt->execute([$autoeval_id]);
+                        $mensaje = 'Autoevaluación pausada';
+                    } elseif ($_POST['accion'] === 'reiniciar') {
+                        // Reiniciar autoevaluación: cambiar estado a en_proceso, resetear tiempo y limpiar respuestas
+                        $pdo->beginTransaction();
+                        try {
+                            // Eliminar respuestas anteriores
+                            $stmt = $pdo->prepare("DELETE FROM respuestas_autoevaluacion WHERE autoevaluacion_id = ?");
+                            $stmt->execute([$autoeval_id]);
+                            
+                            // Reiniciar autoevaluación
+                            $stmt = $pdo->prepare("
+                                UPDATE autoevaluaciones 
+                                SET estado = 'en_proceso', 
+                                    tiempo_restante = ?, 
+                                    tiempo_inicio = NOW(),
+                                    tiempo_pausa = NULL,
+                                    tiempo_fin = NULL,
+                                    nota_autoevaluada = NULL,
+                                    nota_ajustada = NULL,
+                                    nota_final = NULL,
+                                    comentario_estudiante = NULL,
+                                    comentario_docente = NULL
+                                WHERE id = ?
+                            ");
+                            $stmt->execute([AUTOEVAL_TIME_LIMIT, $autoeval_id]);
+                            
+                            $pdo->commit();
+                            $mensaje = 'Autoevaluación reiniciada exitosamente. El estudiante puede volver a iniciar el proceso desde su perfil.';
+                        } catch (PDOException $e) {
+                            $pdo->rollBack();
+                            error_log("Error al reiniciar autoevaluación: " . $e->getMessage());
+                            $error = 'Error al reiniciar la autoevaluación.';
+                        }
+                    }
+                }
+            } catch (PDOException $e) {
+                error_log("Error al pausar/reiniciar: " . $e->getMessage());
+                $error = 'Error al procesar la solicitud.';
+            }
+        }
+    }
+}
+
+// Obtener asignaturas del docente
+$stmt = $pdo->prepare("
+    SELECT a.*, c.nombre as carrera_nombre 
+    FROM asignaturas a
+    JOIN carreras c ON a.carrera_id = c.id
+    WHERE a.docente_id = ? AND a.activa = 1
+    ORDER BY c.nombre, a.nombre
+");
+$stmt->execute([$docente_id]);
+$asignaturas = $stmt->fetchAll();
+
+// Obtener autoevaluaciones
+$asignatura_id = $_GET['asignatura_id'] ?? null;
+$estado = $_GET['estado'] ?? 'completada';
+$autoevaluaciones = [];
+
+if ($asignatura_id) {
+    $sql = "
+        SELECT a.*, asig.nombre as asignatura_nombre, r.nombre as rubrica_nombre,
+               u.nombre as estudiante_nombre, u.apellido as estudiante_apellido, u.email as estudiante_email
+        FROM autoevaluaciones a
+        JOIN asignaturas asig ON a.asignatura_id = asig.id
+        JOIN rubricas r ON a.rubrica_id = r.id
+        JOIN usuarios u ON a.estudiante_id = u.id
+        WHERE a.asignatura_id = ? AND asig.docente_id = ? AND a.estado = ?
+        ORDER BY a.created_at DESC
+    ";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$asignatura_id, $docente_id, $estado]);
+    $autoevaluaciones = $stmt->fetchAll();
+}
+?>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <h2>Validación de Autoevaluaciones</h2>
+    </div>
+</div>
+
+<?php if ($error): ?>
+    <div class="alert alert-danger"><?php echo $error; ?></div>
+<?php endif; ?>
+<?php if ($mensaje): ?>
+    <div class="alert alert-success"><?php echo $mensaje; ?></div>
+<?php endif; ?>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Filtros</h5>
+            </div>
+            <div class="card-body">
+                <form method="GET" action="">
+                    <div class="mb-3">
+                        <label for="asignatura_id" class="form-label">Asignatura</label>
+                        <select class="form-select" id="asignatura_id" name="asignatura_id" 
+                                onchange="this.form.submit()">
+                            <option value="">-- Seleccione una asignatura --</option>
+                            <?php foreach ($asignaturas as $asig): ?>
+                                <option value="<?php echo $asig['id']; ?>" 
+                                        <?php echo ($asignatura_id == $asig['id']) ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($asig['carrera_nombre'] . ' - ' . $asig['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <?php if ($asignatura_id): ?>
+                    <div class="mb-3">
+                        <label for="estado" class="form-label">Estado</label>
+                        <select class="form-select" id="estado" name="estado" onchange="this.form.submit()">
+                            <option value="completada" <?php echo ($estado === 'completada') ? 'selected' : ''; ?>>Completadas</option>
+                            <option value="en_proceso" <?php echo ($estado === 'en_proceso') ? 'selected' : ''; ?>>En Proceso</option>
+                            <option value="pausada" <?php echo ($estado === 'pausada') ? 'selected' : ''; ?>>Pausadas</option>
+                            <option value="incompleta" <?php echo ($estado === 'incompleta') ? 'selected' : ''; ?>>Incompletas (Pendientes)</option>
+                        </select>
+                    </div>
+                    <?php endif; ?>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php if ($asignatura_id && !empty($autoevaluaciones)): ?>
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Autoevaluaciones (<?php echo count($autoevaluaciones); ?>)</h5>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Estudiante</th>
+                                <th>Email</th>
+                                <th>Rúbrica</th>
+                                <th>Nota Autoevaluada</th>
+                                <th>Nota Ajustada</th>
+                                <th>Nota Final</th>
+                                <th>Fecha</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($autoevaluaciones as $autoeval): ?>
+                                <tr>
+                                    <td><?php echo htmlspecialchars($autoeval['estudiante_nombre'] . ' ' . $autoeval['estudiante_apellido']); ?></td>
+                                    <td><?php echo htmlspecialchars($autoeval['estudiante_email']); ?></td>
+                                    <td><?php echo htmlspecialchars($autoeval['rubrica_nombre']); ?></td>
+                                    <td>
+                                        <?php if ($autoeval['nota_autoevaluada']): ?>
+                                            <span class="badge bg-primary">
+                                                <?php echo number_format($autoeval['nota_autoevaluada'], 1); ?>
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="text-muted">-</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if ($autoeval['nota_ajustada']): ?>
+                                            <span class="badge bg-warning">
+                                                <?php echo number_format($autoeval['nota_ajustada'], 1); ?>
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="text-muted">-</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if ($autoeval['nota_final']): ?>
+                                            <span class="badge bg-success fs-6">
+                                                <?php echo number_format($autoeval['nota_final'], 1); ?>
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="text-muted">Pendiente</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td><?php echo date('d/m/Y H:i', strtotime($autoeval['created_at'])); ?></td>
+                                    <td>
+                                        <button type="button" class="btn btn-sm btn-primary" 
+                                                onclick="abrirModalAjustar(<?php echo htmlspecialchars(json_encode($autoeval)); ?>)">
+                                            <i class="bi bi-pencil"></i> Ajustar
+                                        </button>
+                                        <a href="<?php echo BASE_URL; ?>admin/autoevaluacion_ver.php?id=<?php echo $autoeval['id']; ?>" 
+                                           class="btn btn-sm btn-info">
+                                            <i class="bi bi-eye"></i> Ver
+                                        </a>
+                                        <?php if ($autoeval['estado'] === 'en_proceso' || $autoeval['estado'] === 'pausada'): ?>
+                                            <button type="button" class="btn btn-sm btn-warning" 
+                                                    onclick="pausarReiniciar(<?php echo $autoeval['id']; ?>, '<?php echo $autoeval['estado'] === 'pausada' ? 'reiniciar' : 'pausar'; ?>')">
+                                                <i class="bi bi-<?php echo $autoeval['estado'] === 'pausada' ? 'play' : 'pause'; ?>"></i>
+                                                <?php echo $autoeval['estado'] === 'pausada' ? 'Reiniciar' : 'Pausar'; ?>
+                                            </button>
+                                        <?php endif; ?>
+                                        <?php if ($autoeval['estado'] === 'incompleta'): ?>
+                                            <button type="button" class="btn btn-sm btn-success" 
+                                                    onclick="reiniciarAutoevaluacion(<?php echo $autoeval['id']; ?>)">
+                                                <i class="bi bi-arrow-clockwise"></i> Reiniciar Proceso
+                                            </button>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<?php elseif ($asignatura_id && empty($autoevaluaciones)): ?>
+<div class="row">
+    <div class="col-12">
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> No hay autoevaluaciones con el estado seleccionado.
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- Modal para ajustar nota -->
+<div class="modal fade" id="modalAjustar" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Ajustar Nota</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="" id="formAjustar">
+                <div class="modal-body">
+                    <input type="hidden" name="accion" value="ajustar">
+                    <input type="hidden" name="autoeval_id" id="autoeval_id_ajustar">
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Estudiante</label>
+                        <input type="text" class="form-control" id="estudiante_nombre_ajustar" readonly>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Nota Autoevaluada</label>
+                        <input type="text" class="form-control" id="nota_autoevaluada_ajustar" readonly>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="nota_ajustada" class="form-label">Nota Ajustada <span class="text-danger">*</span></label>
+                        <input type="number" class="form-control" id="nota_ajustada" name="nota_ajustada" 
+                               min="0" max="7" step="0.1" required>
+                        <small class="text-muted">Ingrese 0 para mantener la nota autoevaluada</small>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="comentario" class="form-label">Comentario</label>
+                        <textarea class="form-control" id="comentario" name="comentario" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar Ajuste</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function abrirModalAjustar(autoeval) {
+    document.getElementById('autoeval_id_ajustar').value = autoeval.id;
+    document.getElementById('estudiante_nombre_ajustar').value = 
+        autoeval.estudiante_nombre + ' ' + autoeval.estudiante_apellido;
+    document.getElementById('nota_autoevaluada_ajustar').value = 
+        autoeval.nota_autoevaluada ? parseFloat(autoeval.nota_autoevaluada).toFixed(1) : '-';
+    document.getElementById('nota_ajustada').value = 
+        autoeval.nota_ajustada ? parseFloat(autoeval.nota_ajustada).toFixed(1) : '';
+    document.getElementById('comentario').value = autoeval.comentario_docente || '';
+    
+    const modal = new bootstrap.Modal(document.getElementById('modalAjustar'));
+    modal.show();
+}
+
+function pausarReiniciar(autoevalId, accion) {
+    if (confirm(`¿Está seguro de ${accion === 'pausar' ? 'pausar' : 'reiniciar el tiempo de'} esta autoevaluación?`)) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.innerHTML = `
+            <input type="hidden" name="accion" value="${accion}">
+            <input type="hidden" name="autoeval_id" value="${autoevalId}">
+        `;
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+
+function reiniciarAutoevaluacion(autoevalId) {
+    if (confirm('¿Está seguro de reiniciar esta autoevaluación? Se eliminarán todas las respuestas y el estudiante podrá volver a iniciar el proceso desde su perfil.')) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.innerHTML = `
+            <input type="hidden" name="accion" value="reiniciar">
+            <input type="hidden" name="autoeval_id" value="${autoevalId}">
+        `;
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+</script>
+
+<?php include '../includes/footer.php'; ?>
+
