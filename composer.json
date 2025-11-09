@@ -4,7 +4,9 @@
     "type": "project",
     "require": {
         "php": ">=7.4",
-        "phpmailer/phpmailer": "^6.8"
+        "phpmailer/phpmailer": "^6.8",
+        "smalot/pdfparser": "^2.12",
+        "tecnickcom/tcpdf": "^6.10"
     },
     "autoload": {
         "psr-4": {
@@ -15,4 +17,3 @@
         "optimize-autoloader": true
     }
 }
-

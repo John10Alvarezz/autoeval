@@ -82,7 +82,7 @@ if ($asignatura_id) {
                 </a>
                 <a href="<?php echo BASE_URL; ?>admin/rubrica_importar.php?asignatura_id=<?php echo $asignatura_id; ?>" 
                    class="btn btn-secondary w-100 mb-2">
-                    <i class="bi bi-upload"></i> Importar desde CSV
+                    <i class="bi bi-upload"></i> Importar (CSV/PDF)
                 </a>
                 <a href="<?php echo BASE_URL; ?>admin/rubrica_exportar.php?asignatura_id=<?php echo $asignatura_id; ?>" 
                    class="btn btn-info w-100">

@@ -1,8 +1,9 @@
 1. Ajustes responsivos para las tablas de detalles de notas
 
-2. En la seción de profesor, hay que quitar el modulo de gestion de asignaturas; En el la seción
-de administrador supremo, se debería poder agregar un docente a una o más carreras. Además, en la tabla
+2.; En el la seción e administrador supremo, se debería poder agregar un docente a una o más carreras. Además, en la tabla
 de lista de docentes, tiene que estar responsiva ya que sale cortada y agregar un botón de "+"
 y que lo redirija al modulo de gestión de asignaturas para asignarle una o más asignaturas. También
 en el modulo de gestión de estudiantes, al añadir un estudiante, agregar un botón para añadirlo a una
 o más asignaturas.
+
+2. Menu lateral

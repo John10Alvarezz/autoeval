@@ -14,12 +14,14 @@ if (!$rubrica_id) {
     exit();
 }
 
-// Obtener rúbrica
+// Obtener rúbrica con información del docente
 $stmt = $pdo->prepare("
-    SELECT r.*, a.nombre as asignatura_nombre, c.nombre as carrera_nombre
+    SELECT r.*, a.nombre as asignatura_nombre, c.nombre as carrera_nombre,
+           u.nombre as docente_nombre, u.apellido as docente_apellido
     FROM rubricas r
     JOIN asignaturas a ON r.asignatura_id = a.id
     JOIN carreras c ON a.carrera_id = c.id
+    JOIN usuarios u ON a.docente_id = u.id
     WHERE r.id = ? AND a.docente_id = ?
 ");
 $stmt->execute([$rubrica_id, $docente_id]);
@@ -47,91 +49,351 @@ $stmt->execute([$rubrica_id]);
 $criterios = $stmt->fetchAll();
 ?>
 
-<div class="row mb-4">
-    <div class="col-12">
-        <h2>Rúbrica: <?php echo htmlspecialchars($rubrica['nombre']); ?></h2>
-    </div>
-</div>
+<?php
+// Calcular puntaje total
+$puntaje_total = 0;
+$puntaje_4_0 = 0;
+foreach ($criterios as $criterio) {
+    $nivel_puntajes = explode('||', $criterio['nivel_puntajes']);
+    $max_puntaje = 0;
+    foreach ($nivel_puntajes as $puntaje) {
+        if (!empty($puntaje) && floatval($puntaje) > $max_puntaje) {
+            $max_puntaje = floatval($puntaje);
+        }
+    }
+    $puntaje_total += $max_puntaje;
+    // Puntaje para nota 4.0 (60% del total)
+    $puntaje_4_0 += $max_puntaje * 0.6;
+}
+?>
 
-<div class="card mb-4">
-    <div class="card-header">
-        <h5 class="mb-0">Información General</h5>
-    </div>
-    <div class="card-body">
-        <div class="row">
-            <div class="col-md-6">
-                <p><strong>Carrera:</strong> <?php echo htmlspecialchars($rubrica['carrera_nombre']); ?></p>
-                <p><strong>Asignatura:</strong> <?php echo htmlspecialchars($rubrica['asignatura_nombre']); ?></p>
-            </div>
-            <div class="col-md-6">
-                <p><strong>Estado:</strong> 
-                    <span class="badge bg-<?php echo $rubrica['activa'] ? 'success' : 'secondary'; ?>">
-                        <?php echo $rubrica['activa'] ? 'Activa' : 'Inactiva'; ?>
-                    </span>
-                </p>
-                <p><strong>Fecha de Creación:</strong> <?php echo date('d/m/Y H:i', strtotime($rubrica['created_at'])); ?></p>
-            </div>
-        </div>
-        <?php if ($rubrica['descripcion']): ?>
-            <p><strong>Descripción:</strong> <?php echo nl2br(htmlspecialchars($rubrica['descripcion'])); ?></p>
-        <?php endif; ?>
-    </div>
-</div>
+<style>
+.rubrica-evaluacion {
+    background: white;
+    padding: 20px;
+    border: 1px solid #ddd;
+}
+.rubrica-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    padding-bottom: 15px;
+    border-bottom: 2px solid #003366;
+}
+.rubrica-logo {
+    font-size: 18px;
+    font-weight: bold;
+    color: #003366;
+}
+.rubrica-title {
+    font-size: 20px;
+    font-weight: bold;
+    color: #003366;
+}
+.rubrica-info-table {
+    width: 100%;
+    margin-bottom: 20px;
+    border-collapse: collapse;
+}
+.rubrica-info-table td {
+    padding: 8px;
+    border: 1px solid #ddd;
+    vertical-align: top;
+}
+.rubrica-info-table .label {
+    font-weight: bold;
+    background-color: #f8f9fa;
+    width: 30%;
+}
+.rubrica-main-table {
+    width: 100%;
+    margin-bottom: 20px;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+.rubrica-main-table th,
+.rubrica-main-table td {
+    padding: 8px;
+    border: 1px solid #ddd;
+    text-align: left;
+    vertical-align: top;
+}
+.rubrica-main-table th {
+    background-color: #003366;
+    color: white;
+    font-weight: bold;
+    text-align: center;
+}
+.rubrica-main-table .criterio-row {
+    background-color: #f8f9fa;
+    font-weight: bold;
+}
+.rubrica-main-table .subcriterio-row {
+    background-color: #ffffff;
+}
+.rubrica-main-table .nivel-col {
+    width: 20%;
+    font-size: 11px;
+}
+.rubrica-main-table .puntos-col {
+    width: 8%;
+    text-align: center;
+    font-weight: bold;
+}
+.rubrica-observaciones {
+    margin-top: 20px;
+    margin-bottom: 20px;
+}
+.rubrica-observaciones textarea {
+    width: 100%;
+    min-height: 100px;
+    padding: 10px;
+    border: 1px solid #ddd;
+}
+.rubrica-conversion-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+}
+.rubrica-conversion-table th,
+.rubrica-conversion-table td {
+    padding: 5px;
+    border: 1px solid #ddd;
+    text-align: center;
+    font-size: 11px;
+}
+.rubrica-conversion-table th {
+    background-color: #003366;
+    color: white;
+    font-weight: bold;
+}
+</style>
 
-<div class="card">
-    <div class="card-header">
-        <h5 class="mb-0">Criterios de Evaluación (<?php echo count($criterios); ?>)</h5>
+<div class="rubrica-evaluacion">
+    <!-- Encabezado -->
+    <div class="rubrica-header">
+        <div class="rubrica-logo">TEC-UCT INSTITUTO TECNOLÓGICO</div>
+        <div class="rubrica-title"><?php echo htmlspecialchars($rubrica['nombre']); ?></div>
     </div>
-    <div class="card-body">
-        <?php foreach ($criterios as $index => $criterio): ?>
-            <div class="card mb-3 criterio-card">
-                <div class="card-header">
-                    <h6 class="mb-0">
-                        Criterio <?php echo ($index + 1); ?>: <?php echo htmlspecialchars($criterio['nombre']); ?>
-                        <?php if ($criterio['peso'] > 0): ?>
-                            <span class="badge bg-info">Peso: <?php echo number_format($criterio['peso'], 1); ?>%</span>
-                        <?php endif; ?>
-                    </h6>
-                </div>
-                <div class="card-body">
-                    <?php if ($criterio['descripcion']): ?>
-                        <p class="text-muted"><?php echo htmlspecialchars($criterio['descripcion']); ?></p>
-                    <?php endif; ?>
-                    
-                    <?php
+    
+    <!-- Información General -->
+    <table class="rubrica-info-table">
+        <tr>
+            <td class="label">Estudiante:</td>
+            <td></td>
+            <td class="label">Puntaje Total:</td>
+            <td><?php echo number_format($puntaje_total, 0); ?></td>
+        </tr>
+        <tr>
+            <td class="label">Carrera:</td>
+            <td><?php echo htmlspecialchars($rubrica['carrera_nombre']); ?></td>
+            <td class="label">Puntaje 4.0:</td>
+            <td><?php echo number_format($puntaje_4_0, 0); ?></td>
+        </tr>
+        <tr>
+            <td class="label">Módulo:</td>
+            <td><?php echo htmlspecialchars($rubrica['asignatura_nombre']); ?></td>
+            <td class="label">Puntaje Obtenido:</td>
+            <td></td>
+        </tr>
+        <tr>
+            <td class="label">Docente:</td>
+            <td><?php echo htmlspecialchars($rubrica['docente_nombre'] . ' ' . $rubrica['docente_apellido']); ?></td>
+            <td class="label">Nota Final:</td>
+            <td></td>
+        </tr>
+    </table>
+    
+    <!-- Tabla Principal de Niveles de Desempeño -->
+    <table class="rubrica-main-table">
+        <thead>
+            <tr>
+                <th rowspan="2" style="width: 15%;">Criterios</th>
+                <th rowspan="2" style="width: 15%;">Sub Criterios</th>
+                <th colspan="<?php 
+                    $max_niveles = 0;
+                    foreach ($criterios as $criterio) {
+                        $nivel_ids = explode('||', $criterio['nivel_ids']);
+                        $count = count(array_filter($nivel_ids));
+                        if ($count > $max_niveles) {
+                            $max_niveles = $count;
+                        }
+                    }
+                    echo $max_niveles;
+                ?>">Niveles de desempeño</th>
+                <th rowspan="2" class="puntos-col">Puntos</th>
+            </tr>
+            <tr>
+                <?php
+                // Obtener todos los niveles únicos ordenados por puntaje descendente
+                $todos_niveles = [];
+                foreach ($criterios as $criterio) {
                     $nivel_ids = explode('||', $criterio['nivel_ids']);
                     $nivel_nombres = explode('||', $criterio['nivel_nombres']);
-                    $nivel_descripciones = explode('||', $criterio['nivel_descripciones']);
                     $nivel_puntajes = explode('||', $criterio['nivel_puntajes']);
-                    ?>
-                    
-                    <h6>Niveles de Evaluación:</h6>
-                    <div class="table-responsive">
-                        <table class="table table-sm">
-                            <thead>
-                                <tr>
-                                    <th>Nivel</th>
-                                    <th>Descripción</th>
-                                    <th>Puntaje</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php for ($i = 0; $i < count($nivel_ids); $i++): ?>
-                                    <?php if (!empty($nivel_ids[$i])): ?>
-                                        <tr>
-                                            <td><?php echo htmlspecialchars($nivel_nombres[$i]); ?></td>
-                                            <td><?php echo htmlspecialchars($nivel_descripciones[$i] ?? '-'); ?></td>
-                                            <td><strong><?php echo number_format($nivel_puntajes[$i], 1); ?></strong></td>
-                                        </tr>
-                                    <?php endif; ?>
-                                <?php endfor; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        <?php endforeach; ?>
+                    for ($i = 0; $i < count($nivel_ids); $i++) {
+                        if (!empty($nivel_ids[$i])) {
+                            $todos_niveles[] = [
+                                'nombre' => $nivel_nombres[$i],
+                                'puntaje' => floatval($nivel_puntajes[$i])
+                            ];
+                        }
+                    }
+                }
+                // Ordenar por puntaje descendente y obtener únicos
+                usort($todos_niveles, function($a, $b) {
+                    return $b['puntaje'] <=> $a['puntaje'];
+                });
+                $niveles_unicos = [];
+                foreach ($todos_niveles as $nivel) {
+                    if (!in_array($nivel['nombre'], array_column($niveles_unicos, 'nombre'))) {
+                        $niveles_unicos[] = $nivel;
+                    }
+                }
+                // Limitar a 4 niveles máximo
+                $niveles_unicos = array_slice($niveles_unicos, 0, 4);
+                foreach ($niveles_unicos as $nivel): 
+                ?>
+                    <th class="nivel-col"><?php echo htmlspecialchars($nivel['nombre']); ?> (<?php echo number_format($nivel['puntaje'], 0); ?>)</th>
+                <?php endforeach; ?>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach ($criterios as $index => $criterio): ?>
+                <?php
+                $nivel_ids = explode('||', $criterio['nivel_ids']);
+                $nivel_nombres = explode('||', $criterio['nivel_nombres']);
+                $nivel_descripciones = explode('||', $criterio['nivel_descripciones']);
+                $nivel_puntajes = explode('||', $criterio['nivel_puntajes']);
+                
+                // Obtener máximo puntaje del criterio
+                $max_puntaje_criterio = 0;
+                foreach ($nivel_puntajes as $puntaje) {
+                    if (!empty($puntaje) && floatval($puntaje) > $max_puntaje_criterio) {
+                        $max_puntaje_criterio = floatval($puntaje);
+                    }
+                }
+                ?>
+                <tr class="criterio-row">
+                    <td rowspan="<?php echo count(array_filter($nivel_ids)) + 1; ?>">
+                        <?php echo htmlspecialchars($criterio['nombre']); ?>
+                    </td>
+                    <td><?php echo htmlspecialchars($criterio['descripcion'] ?? $criterio['nombre']); ?></td>
+                    <?php foreach ($niveles_unicos as $nivel_unico): ?>
+                        <td class="nivel-col">
+                            <?php
+                            // Buscar si este nivel existe para este criterio
+                            $encontrado = false;
+                            for ($i = 0; $i < count($nivel_ids); $i++) {
+                                if (!empty($nivel_ids[$i]) && $nivel_nombres[$i] === $nivel_unico['nombre']) {
+                                    echo htmlspecialchars($nivel_descripciones[$i] ?? '-');
+                                    $encontrado = true;
+                                    break;
+                                }
+                            }
+                            if (!$encontrado) {
+                                echo '-';
+                            }
+                            ?>
+                        </td>
+                    <?php endforeach; ?>
+                    <td class="puntos-col"><?php echo number_format($max_puntaje_criterio, 0); ?></td>
+                </tr>
+                <?php
+                // Mostrar niveles adicionales si existen
+                $niveles_mostrados = 0;
+                for ($i = 0; $i < count($nivel_ids); $i++):
+                    if (!empty($nivel_ids[$i])):
+                        $nivel_nombre = $nivel_nombres[$i];
+                        // Solo mostrar si no es el primer nivel (ya mostrado en la fila del criterio)
+                        if ($niveles_mostrados > 0):
+                ?>
+                    <tr class="subcriterio-row">
+                        <td><?php echo htmlspecialchars($nivel_nombre); ?></td>
+                        <?php foreach ($niveles_unicos as $nivel_unico): ?>
+                            <td class="nivel-col">
+                                <?php
+                                if ($nivel_nombre === $nivel_unico['nombre']) {
+                                    echo htmlspecialchars($nivel_descripciones[$i] ?? '-');
+                                } else {
+                                    echo '-';
+                                }
+                                ?>
+                            </td>
+                        <?php endforeach; ?>
+                        <td class="puntos-col"><?php echo number_format($nivel_puntajes[$i], 0); ?></td>
+                    </tr>
+                <?php
+                        endif;
+                        $niveles_mostrados++;
+                    endif;
+                endfor;
+                ?>
+            <?php endforeach; ?>
+            <tr class="table-primary" style="background-color: #cfe2ff;">
+                <th colspan="<?php echo 2 + count($niveles_unicos); ?>">Total</th>
+                <th class="puntos-col"><?php echo number_format($puntaje_total, 0); ?></th>
+            </tr>
+        </tbody>
+    </table>
+    
+    <!-- Observaciones -->
+    <div class="rubrica-observaciones">
+        <strong>OBSERVACIONES:</strong>
+        <textarea readonly><?php echo htmlspecialchars($rubrica['descripcion'] ?? ''); ?></textarea>
     </div>
+    
+    <!-- Tabla de Conversión Puntaje/Nota -->
+    <table class="rubrica-conversion-table">
+        <thead>
+            <tr>
+                <th>Puntaje</th>
+                <th>Nota</th>
+                <th>Puntaje</th>
+                <th>Nota</th>
+                <th>Puntaje</th>
+                <th>Nota</th>
+                <th>Puntaje</th>
+                <th>Nota</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php
+            $puntaje_max = $puntaje_total;
+            $incremento = $puntaje_max / 7;
+            for ($i = 0; $i < 7; $i++):
+                $puntaje = $i * $incremento;
+                $nota = 1.0 + ($i * 1.0);
+            ?>
+                <tr>
+                    <td><?php echo number_format($puntaje, 1); ?></td>
+                    <td><?php echo number_format($nota, 1); ?></td>
+                    <?php if ($i < 6): ?>
+                        <td><?php echo number_format($puntaje + ($incremento / 2), 1); ?></td>
+                        <td><?php echo number_format($nota + 0.5, 1); ?></td>
+                    <?php else: ?>
+                        <td></td>
+                        <td></td>
+                    <?php endif; ?>
+                    <?php if ($i < 5): ?>
+                        <td><?php echo number_format($puntaje + ($incremento * 0.75), 1); ?></td>
+                        <td><?php echo number_format($nota + 0.75, 1); ?></td>
+                    <?php else: ?>
+                        <td></td>
+                        <td></td>
+                    <?php endif; ?>
+                    <?php if ($i < 4): ?>
+                        <td><?php echo number_format($puntaje + ($incremento * 0.25), 1); ?></td>
+                        <td><?php echo number_format($nota + 0.25, 1); ?></td>
+                    <?php else: ?>
+                        <td></td>
+                        <td></td>
+                    <?php endif; ?>
+                </tr>
+            <?php endfor; ?>
+        </tbody>
+    </table>
 </div>
 
 <div class="row mt-4">

@@ -8,17 +8,79 @@ include '../includes/header.php';
 $pdo = getDBConnection();
 $estudiante_id = $_SESSION['usuario_id'];
 
-// Obtener historial
-$stmt = $pdo->prepare("
-    SELECT a.*, asig.nombre as asignatura_nombre, r.nombre as rubrica_nombre
+// Obtener parámetros de filtro
+$filtro_asignatura = $_GET['asignatura_id'] ?? '';
+$filtro_estado = $_GET['estado'] ?? '';
+$filtro_rubrica = $_GET['rubrica_id'] ?? '';
+$filtro_fecha_desde = $_GET['fecha_desde'] ?? '';
+$filtro_fecha_hasta = $_GET['fecha_hasta'] ?? '';
+
+// Construir consulta con filtros
+$sql = "
+    SELECT a.*, asig.nombre as asignatura_nombre, asig.id as asignatura_id,
+           r.nombre as rubrica_nombre, r.id as rubrica_id
     FROM autoevaluaciones a
     JOIN asignaturas asig ON a.asignatura_id = asig.id
     JOIN rubricas r ON a.rubrica_id = r.id
     WHERE a.estudiante_id = ?
-    ORDER BY a.created_at DESC
+";
+
+$params = [$estudiante_id];
+
+// Aplicar filtros
+if (!empty($filtro_asignatura)) {
+    $sql .= " AND a.asignatura_id = ?";
+    $params[] = $filtro_asignatura;
+}
+
+if (!empty($filtro_estado)) {
+    $sql .= " AND a.estado = ?";
+    $params[] = $filtro_estado;
+}
+
+if (!empty($filtro_rubrica)) {
+    $sql .= " AND a.rubrica_id = ?";
+    $params[] = $filtro_rubrica;
+}
+
+if (!empty($filtro_fecha_desde)) {
+    $sql .= " AND DATE(a.created_at) >= ?";
+    $params[] = $filtro_fecha_desde;
+}
+
+if (!empty($filtro_fecha_hasta)) {
+    $sql .= " AND DATE(a.created_at) <= ?";
+    $params[] = $filtro_fecha_hasta;
+}
+
+$sql .= " ORDER BY a.created_at DESC";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+$autoevaluaciones = $stmt->fetchAll();
+
+// Obtener listas para los filtros
+// Asignaturas únicas
+$stmt = $pdo->prepare("
+    SELECT DISTINCT asig.id, asig.nombre
+    FROM autoevaluaciones a
+    JOIN asignaturas asig ON a.asignatura_id = asig.id
+    WHERE a.estudiante_id = ?
+    ORDER BY asig.nombre
 ");
 $stmt->execute([$estudiante_id]);
-$autoevaluaciones = $stmt->fetchAll();
+$asignaturas = $stmt->fetchAll();
+
+// Rúbricas únicas
+$stmt = $pdo->prepare("
+    SELECT DISTINCT r.id, r.nombre
+    FROM autoevaluaciones a
+    JOIN rubricas r ON a.rubrica_id = r.id
+    WHERE a.estudiante_id = ?
+    ORDER BY r.nombre
+");
+$stmt->execute([$estudiante_id]);
+$rubricas = $stmt->fetchAll();
 ?>
 
 <div class="row mb-4">
@@ -27,14 +89,99 @@ $autoevaluaciones = $stmt->fetchAll();
     </div>
 </div>
 
+<!-- Filtros -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">
+            <i class="bi bi-funnel"></i> Filtros
+            <button class="btn btn-sm btn-link text-white float-end" type="button" data-bs-toggle="collapse" data-bs-target="#filtrosCollapse">
+                <i class="bi bi-chevron-down"></i>
+            </button>
+        </h5>
+    </div>
+    <div class="collapse show" id="filtrosCollapse">
+        <div class="card-body">
+            <form method="GET" action="" id="filtrosForm">
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label for="asignatura_id" class="form-label">Asignatura</label>
+                        <select class="form-select" id="asignatura_id" name="asignatura_id">
+                            <option value="">Todas las asignaturas</option>
+                            <?php foreach ($asignaturas as $asig): ?>
+                                <option value="<?php echo $asig['id']; ?>" 
+                                        <?php echo ($filtro_asignatura == $asig['id']) ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($asig['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="estado" class="form-label">Estado</label>
+                        <select class="form-select" id="estado" name="estado">
+                            <option value="">Todos los estados</option>
+                            <option value="completada" <?php echo ($filtro_estado == 'completada') ? 'selected' : ''; ?>>Completada</option>
+                            <option value="en_proceso" <?php echo ($filtro_estado == 'en_proceso') ? 'selected' : ''; ?>>En Proceso</option>
+                            <option value="pausada" <?php echo ($filtro_estado == 'pausada') ? 'selected' : ''; ?>>Pausada</option>
+                            <option value="incompleta" <?php echo ($filtro_estado == 'incompleta') ? 'selected' : ''; ?>>Incompleta</option>
+                        </select>
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="rubrica_id" class="form-label">Rúbrica</label>
+                        <select class="form-select" id="rubrica_id" name="rubrica_id">
+                            <option value="">Todas las rúbricas</option>
+                            <?php foreach ($rubricas as $rub): ?>
+                                <option value="<?php echo $rub['id']; ?>" 
+                                        <?php echo ($filtro_rubrica == $rub['id']) ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($rub['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="fecha_desde" class="form-label">Fecha Desde</label>
+                        <input type="date" class="form-control" id="fecha_desde" name="fecha_desde" 
+                               value="<?php echo htmlspecialchars($filtro_fecha_desde); ?>">
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="fecha_hasta" class="form-label">Fecha Hasta</label>
+                        <input type="date" class="form-control" id="fecha_hasta" name="fecha_hasta" 
+                               value="<?php echo htmlspecialchars($filtro_fecha_hasta); ?>">
+                    </div>
+                    
+                    <div class="col-md-3 d-flex align-items-end">
+                        <button type="submit" class="btn btn-primary me-2">
+                            <i class="bi bi-search"></i> Filtrar
+                        </button>
+                        <a href="<?php echo BASE_URL; ?>estudiante/historial.php" class="btn btn-secondary">
+                            <i class="bi bi-x-circle"></i> Limpiar
+                        </a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <?php if (empty($autoevaluaciones)): ?>
     <div class="alert alert-info">
-        <i class="bi bi-info-circle"></i> No tiene autoevaluaciones registradas aún.
+        <i class="bi bi-info-circle"></i> 
+        <?php if (!empty($filtro_asignatura) || !empty($filtro_estado) || !empty($filtro_rubrica) || !empty($filtro_fecha_desde) || !empty($filtro_fecha_hasta)): ?>
+            No se encontraron autoevaluaciones con los filtros seleccionados.
+        <?php else: ?>
+            No tiene autoevaluaciones registradas aún.
+        <?php endif; ?>
     </div>
 <?php else: ?>
     <div class="card">
-        <div class="card-header">
+        <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0">Mis Autoevaluaciones (<?php echo count($autoevaluaciones); ?>)</h5>
+            <?php if (!empty($filtro_asignatura) || !empty($filtro_estado) || !empty($filtro_rubrica) || !empty($filtro_fecha_desde) || !empty($filtro_fecha_hasta)): ?>
+                <span class="badge bg-info">Filtros activos</span>
+            <?php endif; ?>
         </div>
         <div class="card-body">
             <!-- Vista de tabla para desktop -->
