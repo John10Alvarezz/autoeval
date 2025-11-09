@@ -37,17 +37,18 @@ $autoevaluaciones = $stmt->fetchAll();
             <h5 class="mb-0">Mis Autoevaluaciones (<?php echo count($autoevaluaciones); ?>)</h5>
         </div>
         <div class="card-body">
-            <div class="table-responsive">
-                <table class="table table-hover">
+            <!-- Vista de tabla para desktop -->
+            <div class="table-responsive d-none d-md-block">
+                <table class="table table-hover mb-0">
                     <thead>
                         <tr>
-                            <th>Asignatura</th>
-                            <th>Rúbrica</th>
-                            <th>Estado</th>
-                            <th>Nota Autoevaluada</th>
-                            <th>Nota Final</th>
-                            <th>Fecha</th>
-                            <th>Acciones</th>
+                            <th style="min-width: 150px;">Asignatura</th>
+                            <th style="min-width: 150px;">Rúbrica</th>
+                            <th style="min-width: 100px;">Estado</th>
+                            <th style="min-width: 120px;">Nota Autoevaluada</th>
+                            <th style="min-width: 100px;">Nota Final</th>
+                            <th style="min-width: 130px;">Fecha</th>
+                            <th style="min-width: 150px;">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -99,6 +100,75 @@ $autoevaluaciones = $stmt->fetchAll();
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+            </div>
+            
+            <!-- Vista de cards para móvil -->
+            <div class="d-md-none">
+                <?php foreach ($autoevaluaciones as $autoeval): ?>
+                    <div class="card mb-3">
+                        <div class="card-body">
+                            <h6 class="card-title text-primary mb-2">
+                                <i class="bi bi-book"></i> <?php echo htmlspecialchars($autoeval['asignatura_nombre']); ?>
+                            </h6>
+                            <p class="card-text mb-2">
+                                <small class="text-muted">
+                                    <i class="bi bi-clipboard-check"></i> <strong>Rúbrica:</strong><br>
+                                    <?php echo htmlspecialchars($autoeval['rubrica_nombre']); ?>
+                                </small>
+                            </p>
+                            <div class="row mb-2">
+                                <div class="col-6">
+                                    <small class="text-muted d-block">Estado:</small>
+                                    <span class="badge bg-<?php 
+                                        echo $autoeval['estado'] === 'completada' ? 'success' : 
+                                            ($autoeval['estado'] === 'en_proceso' ? 'info' : 
+                                            ($autoeval['estado'] === 'pausada' ? 'warning' : 'secondary')); 
+                                    ?>">
+                                        <?php echo ucfirst(str_replace('_', ' ', $autoeval['estado'])); ?>
+                                    </span>
+                                </div>
+                                <div class="col-6">
+                                    <small class="text-muted d-block">Fecha:</small>
+                                    <small><?php echo date('d/m/Y H:i', strtotime($autoeval['created_at'])); ?></small>
+                                </div>
+                            </div>
+                            <div class="row mb-2">
+                                <div class="col-6">
+                                    <small class="text-muted d-block">Nota Autoevaluada:</small>
+                                    <?php if ($autoeval['nota_autoevaluada']): ?>
+                                        <span class="badge bg-primary">
+                                            <?php echo number_format($autoeval['nota_autoevaluada'], 1); ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="text-muted">-</span>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="col-6">
+                                    <small class="text-muted d-block">Nota Final:</small>
+                                    <?php if ($autoeval['nota_final']): ?>
+                                        <span class="badge bg-success">
+                                            <?php echo number_format($autoeval['nota_final'], 1); ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="text-muted small">Pendiente</span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                            <div class="mt-3 d-grid gap-2">
+                                <a href="<?php echo BASE_URL; ?>estudiante/autoevaluacion_ver.php?id=<?php echo $autoeval['id']; ?>" 
+                                   class="btn btn-sm btn-info">
+                                    <i class="bi bi-eye"></i> Ver Detalles
+                                </a>
+                                <?php if ($autoeval['estado'] === 'en_proceso' || $autoeval['estado'] === 'pausada'): ?>
+                                    <a href="<?php echo BASE_URL; ?>estudiante/autoevaluacion_proceso.php?id=<?php echo $autoeval['id']; ?>" 
+                                       class="btn btn-sm btn-primary">
+                                        <i class="bi bi-play-circle"></i> Continuar Autoevaluación
+                                    </a>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
             </div>
         </div>
     </div>

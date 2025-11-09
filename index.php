@@ -51,7 +51,17 @@ if ($usuario_tipo === 'estudiante') {
 
 <div class="row">
     <div class="col-12">
-        <h2 class="mb-4">Bienvenido, <?php echo htmlspecialchars($_SESSION['usuario_nombre']); ?></h2>
+        <h2 class="mb-4">
+            <?php 
+            if ($usuario_tipo === 'docente' || $usuario_tipo === 'admin') {
+                echo 'Bienvenido Profesor ' . htmlspecialchars($_SESSION['usuario_nombre']);
+            } elseif ($usuario_tipo === 'admin_supremo') {
+                echo 'Bienvenido ' . htmlspecialchars($_SESSION['usuario_nombre']);
+            } else {
+                echo 'Bienvenido, ' . htmlspecialchars($_SESSION['usuario_nombre']);
+            }
+            ?>
+        </h2>
     </div>
 </div>
 
@@ -157,15 +167,17 @@ if ($usuario_tipo === 'estudiante') {
             </div>
             <div class="card-body">
                 <p class="text-muted">Asignaturas a las que está inscrito y sus rúbricas disponibles:</p>
-                <div class="table-responsive">
-                    <table class="table table-hover">
+                
+                <!-- Vista de tabla para desktop -->
+                <div class="table-responsive d-none d-md-block">
+                    <table class="table table-hover mb-0">
                         <thead>
                             <tr>
-                                <th>Carrera</th>
-                                <th>Asignatura</th>
-                                <th>Rúbricas Disponibles</th>
-                                <th>Estado</th>
-                                <th>Acción</th>
+                                <th style="min-width: 150px;">Carrera</th>
+                                <th style="min-width: 150px;">Asignatura</th>
+                                <th style="min-width: 150px;">Rúbrica</th>
+                                <th style="min-width: 100px;">Estado</th>
+                                <th style="min-width: 120px;">Acción</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -189,9 +201,9 @@ if ($usuario_tipo === 'estudiante') {
                                             </td>
                                             <td>
                                                 <?php if ($rubrica['estado'] === 'completada'): ?>
-                                                    <span class="text-muted">Ya completada</span>
+                                                    <span class="text-muted small">Ya completada</span>
                                                 <?php elseif ($rubrica['estado'] === 'incompleta'): ?>
-                                                    <span class="text-warning">Contacte a su docente</span>
+                                                    <span class="text-warning small">Contacte docente</span>
                                                 <?php else: ?>
                                                     <a href="<?php echo BASE_URL; ?>estudiante/autoevaluacion.php" 
                                                        class="btn btn-sm btn-primary">
@@ -211,6 +223,74 @@ if ($usuario_tipo === 'estudiante') {
                             <?php endforeach; ?>
                         </tbody>
                     </table>
+                </div>
+                
+                <!-- Vista de cards para móvil -->
+                <div class="d-md-none">
+                    <?php foreach ($asignaturas_agrupadas as $asig): ?>
+                        <?php if (!empty($asig['rubricas'])): ?>
+                            <?php foreach ($asig['rubricas'] as $rubrica): ?>
+                                <div class="card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title text-primary mb-2">
+                                            <i class="bi bi-book"></i> <?php echo htmlspecialchars($asig['nombre']); ?>
+                                        </h6>
+                                        <p class="card-text mb-2">
+                                            <small class="text-muted">
+                                                <i class="bi bi-mortarboard"></i> <strong>Carrera:</strong><br>
+                                                <?php echo htmlspecialchars($asig['carrera']); ?>
+                                            </small>
+                                        </p>
+                                        <p class="card-text mb-2">
+                                            <small class="text-muted">
+                                                <i class="bi bi-clipboard-check"></i> <strong>Rúbrica:</strong><br>
+                                                <?php echo htmlspecialchars($rubrica['nombre']); ?>
+                                            </small>
+                                        </p>
+                                        <p class="card-text mb-2">
+                                            <strong>Estado:</strong><br>
+                                            <?php if ($rubrica['estado'] === 'completada'): ?>
+                                                <span class="badge bg-success">Completada</span>
+                                            <?php elseif ($rubrica['estado'] === 'incompleta'): ?>
+                                                <span class="badge bg-warning">Pendiente</span>
+                                            <?php elseif ($rubrica['estado'] === 'en_proceso' || $rubrica['estado'] === 'pausada'): ?>
+                                                <span class="badge bg-info">En Proceso</span>
+                                            <?php else: ?>
+                                                <span class="badge bg-secondary">Disponible</span>
+                                            <?php endif; ?>
+                                        </p>
+                                        <div class="mt-2">
+                                            <?php if ($rubrica['estado'] === 'completada'): ?>
+                                                <span class="text-muted small">Ya completada</span>
+                                            <?php elseif ($rubrica['estado'] === 'incompleta'): ?>
+                                                <span class="text-warning small">Contacte a su docente</span>
+                                            <?php else: ?>
+                                                <a href="<?php echo BASE_URL; ?>estudiante/autoevaluacion.php" 
+                                                   class="btn btn-sm btn-primary w-100">
+                                                    <i class="bi bi-play-circle"></i> Iniciar Autoevaluación
+                                                </a>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <div class="card mb-3">
+                                <div class="card-body">
+                                    <h6 class="card-title text-primary mb-2">
+                                        <i class="bi bi-book"></i> <?php echo htmlspecialchars($asig['nombre']); ?>
+                                    </h6>
+                                    <p class="card-text mb-2">
+                                        <small class="text-muted">
+                                            <i class="bi bi-mortarboard"></i> <strong>Carrera:</strong><br>
+                                            <?php echo htmlspecialchars($asig['carrera']); ?>
+                                        </small>
+                                    </p>
+                                    <p class="text-muted small">Sin rúbricas disponibles</p>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
                 </div>
             </div>
         </div>

@@ -112,24 +112,30 @@ $respuestas = $stmt->fetchAll();
         <h5 class="mb-0">Detalle de Respuestas</h5>
     </div>
     <div class="card-body">
-        <div class="table-responsive">
-            <table class="table table-hover">
+        <?php 
+        $total_ponderado = 0;
+        foreach ($respuestas as $resp): 
+            $ponderado = $resp['puntaje'] * ($resp['peso'] / 100);
+            $total_ponderado += $ponderado;
+        endforeach;
+        ?>
+        
+        <!-- Vista de tabla para desktop -->
+        <div class="table-responsive d-none d-md-block">
+            <table class="table table-hover mb-0">
                 <thead>
-                    <tr>
-                        <th>Criterio</th>
-                        <th>Nivel Seleccionado</th>
-                        <th>Puntaje</th>
-                        <th>Peso</th>
-                        <th>Puntaje Ponderado</th>
-                        <th>Comentario</th>
-                    </tr>
+                <tr>
+                    <th style="min-width: 150px;">Criterio</th>
+                    <th style="min-width: 150px;">Nivel Seleccionado</th>
+                    <th style="min-width: 100px;">Puntaje</th>
+                    <th style="min-width: 80px;">Peso</th>
+                    <th style="min-width: 130px;">Puntaje Ponderado</th>
+                    <th style="min-width: 150px;">Comentario</th>
+                </tr>
                 </thead>
                 <tbody>
-                    <?php 
-                    $total_ponderado = 0;
-                    foreach ($respuestas as $resp): 
+                    <?php foreach ($respuestas as $resp): 
                         $ponderado = $resp['puntaje'] * ($resp['peso'] / 100);
-                        $total_ponderado += $ponderado;
                     ?>
                         <tr>
                             <td><?php echo htmlspecialchars($resp['criterio_nombre']); ?></td>
@@ -149,6 +155,57 @@ $respuestas = $stmt->fetchAll();
                     </tr>
                 </tfoot>
             </table>
+        </div>
+        
+        <!-- Vista de cards para móvil -->
+        <div class="d-md-none">
+            <?php foreach ($respuestas as $resp): 
+                $ponderado = $resp['puntaje'] * ($resp['peso'] / 100);
+            ?>
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <h6 class="card-title text-primary mb-2">
+                            <i class="bi bi-check-circle"></i> <?php echo htmlspecialchars($resp['criterio_nombre']); ?>
+                        </h6>
+                        <div class="row mb-2">
+                            <div class="col-6">
+                                <small class="text-muted d-block">Nivel Seleccionado:</small>
+                                <span class="badge bg-info"><?php echo htmlspecialchars($resp['nivel_nombre']); ?></span>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted d-block">Puntaje:</small>
+                                <strong><?php echo number_format($resp['nivel_puntaje'], 1); ?></strong>
+                            </div>
+                        </div>
+                        <div class="row mb-2">
+                            <div class="col-6">
+                                <small class="text-muted d-block">Peso:</small>
+                                <strong><?php echo number_format($resp['peso'], 1); ?>%</strong>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted d-block">Puntaje Ponderado:</small>
+                                <strong class="text-success"><?php echo number_format($ponderado, 2); ?></strong>
+                            </div>
+                        </div>
+                        <?php if ($resp['comentario']): ?>
+                            <div class="mt-2">
+                                <small class="text-muted d-block">Comentario:</small>
+                                <p class="mb-0 small"><?php echo htmlspecialchars($resp['comentario']); ?></p>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+            
+            <!-- Total en móvil -->
+            <div class="card bg-primary text-white">
+                <div class="card-body text-center">
+                    <h5 class="mb-0">
+                        <i class="bi bi-calculator"></i> Total: 
+                        <strong><?php echo number_format($total_ponderado, 2); ?></strong>
+                    </h5>
+                </div>
+            </div>
         </div>
     </div>
 </div>
