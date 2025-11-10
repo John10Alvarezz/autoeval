@@ -1,0 +1,9 @@
+MODULO DOCENTE
+- capacidad de añadir estudiantes unitariamente.
+- Capacidad de gestionar sus asignaturas segun carrera.
+- 
+MODULO ADMIN SUPREMO
+- Mejorar gestion de asignaturas de los profesores
+- 
+
+Mejorar estilo visual general
