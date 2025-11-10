@@ -186,13 +186,64 @@ CREATE TABLE IF NOT EXISTS notificaciones (
     INDEX idx_usuario_leida (usuario_id, leida)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Insertar usuario admin por defecto (password: admin123 - debe cambiarse)
+-- Insertar usuario admin_supremo por defecto (password: admin123 - debe cambiarse)
 -- Hash generado para la contraseña "admin123"
+-- Este es el usuario principal del sistema
 INSERT INTO usuarios (email, password, nombre, apellido, tipo, primera_vez) VALUES 
-('admin@uct.cl', '$2y$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Admin', 'Sistema', 'admin', FALSE);
+('admin_supremo@uct.cl', '$2y$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Admin', 'Supremo', 'admin_supremo', FALSE);
 
--- Insertar carrera de ejemplo
-INSERT INTO carreras (nombre, codigo) VALUES 
-('Ingeniería en Informática', 'INF001'),
-('Ingeniería Civil', 'CIV001');
+-- Insertar carreras de Técnico Universitario
+INSERT INTO carreras (nombre, codigo, activa) VALUES 
+('Técnico Universitario en Educación Parvularia y Nivel Básico 1', 'TUP001', TRUE),
+('Técnico Universitario en Electricidad y Eficiencia Energética', 'TUE001', TRUE),
+('Técnico Universitario en Gestión y Administración de Empresas', 'TUG001', TRUE),
+('Técnico Universitario en Informática', 'TUI001', TRUE),
+('Técnico Universitario en Producción Agropecuaria Sostenible', 'TUA001', TRUE),
+('Técnico Universitario en Educación Diferencial', 'TUD001', TRUE);
+
+-- Insertar asignaturas para cada carrera
+-- NOTA: Las asignaturas se crean con docente_id = 1 (admin_supremo)
+-- El admin_supremo deberá asignar docentes reales después
+
+-- Técnico Universitario en Educación Parvularia y Nivel Básico 1
+SET @carrera_id = (SELECT id FROM carreras WHERE codigo = 'TUP001');
+INSERT INTO asignaturas (carrera_id, nombre, codigo, docente_id, semestre, anio, activa) VALUES
+(@carrera_id, 'Desarrollo Infantil y Psicología del Aprendizaje', 'TUP001-001', 1, '1', 2024, TRUE),
+(@carrera_id, 'Didáctica de la Educación Parvularia', 'TUP001-002', 1, '1', 2024, TRUE),
+(@carrera_id, 'Lenguaje y Comunicación en Educación Inicial', 'TUP001-003', 1, '1', 2024, TRUE);
+
+-- Técnico Universitario en Electricidad y Eficiencia Energética
+SET @carrera_id = (SELECT id FROM carreras WHERE codigo = 'TUE001');
+INSERT INTO asignaturas (carrera_id, nombre, codigo, docente_id, semestre, anio, activa) VALUES
+(@carrera_id, 'Fundamentos de Electricidad', 'TUE001-001', 1, '1', 2024, TRUE),
+(@carrera_id, 'Instalaciones Eléctricas Residenciales', 'TUE001-002', 1, '1', 2024, TRUE),
+(@carrera_id, 'Eficiencia Energética y Energías Renovables', 'TUE001-003', 1, '1', 2024, TRUE);
+
+-- Técnico Universitario en Gestión y Administración de Empresas
+SET @carrera_id = (SELECT id FROM carreras WHERE codigo = 'TUG001');
+INSERT INTO asignaturas (carrera_id, nombre, codigo, docente_id, semestre, anio, activa) VALUES
+(@carrera_id, 'Fundamentos de Administración', 'TUG001-001', 1, '1', 2024, TRUE),
+(@carrera_id, 'Contabilidad Básica', 'TUG001-002', 1, '1', 2024, TRUE),
+(@carrera_id, 'Gestión de Recursos Humanos', 'TUG001-003', 1, '1', 2024, TRUE);
+
+-- Técnico Universitario en Informática
+SET @carrera_id = (SELECT id FROM carreras WHERE codigo = 'TUI001');
+INSERT INTO asignaturas (carrera_id, nombre, codigo, docente_id, semestre, anio, activa) VALUES
+(@carrera_id, 'Programación I', 'TUI001-001', 1, '1', 2024, TRUE),
+(@carrera_id, 'Bases de Datos', 'TUI001-002', 1, '1', 2024, TRUE),
+(@carrera_id, 'Redes de Computadores', 'TUI001-003', 1, '1', 2024, TRUE);
+
+-- Técnico Universitario en Producción Agropecuaria Sostenible
+SET @carrera_id = (SELECT id FROM carreras WHERE codigo = 'TUA001');
+INSERT INTO asignaturas (carrera_id, nombre, codigo, docente_id, semestre, anio, activa) VALUES
+(@carrera_id, 'Fundamentos de Producción Agropecuaria', 'TUA001-001', 1, '1', 2024, TRUE),
+(@carrera_id, 'Sustentabilidad en la Agricultura', 'TUA001-002', 1, '1', 2024, TRUE),
+(@carrera_id, 'Manejo de Suelos y Cultivos', 'TUA001-003', 1, '1', 2024, TRUE);
+
+-- Técnico Universitario en Educación Diferencial
+SET @carrera_id = (SELECT id FROM carreras WHERE codigo = 'TUD001');
+INSERT INTO asignaturas (carrera_id, nombre, codigo, docente_id, semestre, anio, activa) VALUES
+(@carrera_id, 'Fundamentos de la Educación Diferencial', 'TUD001-001', 1, '1', 2024, TRUE),
+(@carrera_id, 'Necesidades Educativas Especiales', 'TUD001-002', 1, '1', 2024, TRUE),
+(@carrera_id, 'Estrategias de Inclusión Educativa', 'TUD001-003', 1, '1', 2024, TRUE);
 
