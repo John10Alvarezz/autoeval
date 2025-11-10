@@ -25,14 +25,26 @@ body {
     background-color: var(--color-light);
     color: var(--color-dark);
     min-height: 100vh;
-    display: flex;
-    flex-direction: column;
+    padding-top: 56px; /* Altura del navbar fijo */
+    margin: 0;
+    overflow-x: hidden;
 }
 
-/* Navbar personalizado */
-.navbar {
+/* Navbar personalizado - Fijo en la parte superior */
+nav.navbar,
+nav.navbar.navbar-expand-lg,
+.navbar.navbar-expand-lg,
+body > nav.navbar {
     background-color: var(--color-primary) !important;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1) !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 1030 !important; /* Bootstrap navbar z-index por defecto */
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }
 
 .navbar-brand {
@@ -267,6 +279,7 @@ footer {
 .wrapper {
     min-height: calc(100vh - 56px); /* Altura total menos navbar */
     position: relative;
+    margin-top: 0; /* El navbar fijo ya está en la parte superior */
 }
 
 /* Sidebar - Fijo y flotante como el navbar (no afecta el layout) */

@@ -20,6 +20,21 @@ if (isset($_SESSION['usuario_id'])) {
     <!-- CSS Personalizado -->
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>assets/css/style.css">
     
+    <!-- Estilo inline para asegurar navbar fijo -->
+    <style>
+        nav.navbar {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            z-index: 1030 !important;
+            width: 100% !important;
+        }
+        body {
+            padding-top: 56px !important;
+        }
+    </style>
+    
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="<?php echo BASE_URL; ?>assets/img/favicon.png">
 </head>
