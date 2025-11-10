@@ -146,8 +146,11 @@ $stmt = $pdo->query("
 ");
 $docentes = $stmt->fetchAll();
 
-// Si se pasa docente_id como parámetro, filtrar asignaturas por ese docente
+// Filtros y búsqueda
 $docente_filtro = $_GET['docente_id'] ?? null;
+$carrera_filtro = $_GET['carrera_id'] ?? null;
+$busqueda = sanitizar($_GET['busqueda'] ?? '');
+$filtro_estado = $_GET['estado'] ?? '';
 
 // Obtener todas las asignaturas con información relacionada
 $sql = "
@@ -165,6 +168,25 @@ if ($docente_filtro) {
     $params[] = $docente_filtro;
 }
 
+if ($carrera_filtro) {
+    $sql .= " AND a.carrera_id = ?";
+    $params[] = $carrera_filtro;
+}
+
+if (!empty($busqueda)) {
+    $sql .= " AND (a.nombre LIKE ? OR a.codigo LIKE ? OR u.nombre LIKE ? OR u.apellido LIKE ?)";
+    $busqueda_param = "%$busqueda%";
+    $params[] = $busqueda_param;
+    $params[] = $busqueda_param;
+    $params[] = $busqueda_param;
+    $params[] = $busqueda_param;
+}
+
+if ($filtro_estado !== '') {
+    $sql .= " AND a.activa = ?";
+    $params[] = ($filtro_estado === 'activa') ? 1 : 0;
+}
+
 $sql .= " ORDER BY c.nombre, a.nombre";
 
 if (!empty($params)) {
@@ -179,19 +201,6 @@ $asignaturas = $stmt->fetchAll();
 <div class="row mb-4">
     <div class="col-12">
         <h2>Gestión de Asignaturas</h2>
-        <?php if ($docente_filtro): 
-            $stmt = $pdo->prepare("SELECT nombre, apellido, email FROM usuarios WHERE id = ?");
-            $stmt->execute([$docente_filtro]);
-            $docente_info = $stmt->fetch();
-        ?>
-            <div class="alert alert-info">
-                <i class="bi bi-info-circle"></i> 
-                Mostrando asignaturas del docente: <strong><?php echo htmlspecialchars($docente_info['apellido'] . ', ' . $docente_info['nombre']); ?></strong>
-                <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php" class="btn btn-sm btn-secondary ms-2">
-                    <i class="bi bi-x-circle"></i> Quitar filtro
-                </a>
-            </div>
-        <?php endif; ?>
     </div>
 </div>
 
@@ -310,37 +319,96 @@ $asignaturas = $stmt->fetchAll();
     <div class="col-md-6">
         <div class="card">
             <div class="card-header">
-                <h5 class="mb-0">Lista de Asignaturas</h5>
+                <h5 class="mb-0">Lista de Asignaturas (<?php echo count($asignaturas); ?>)</h5>
             </div>
             <div class="card-body">
+                <!-- Filtros -->
+                <form method="GET" action="" class="mb-3">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label for="carrera_id" class="form-label">Carrera</label>
+                            <select class="form-select" id="carrera_id" name="carrera_id">
+                                <option value="">Todas las carreras</option>
+                                <?php 
+                                $stmt = $pdo->query("SELECT * FROM carreras WHERE activa = 1 ORDER BY nombre");
+                                $todas_carreras = $stmt->fetchAll();
+                                foreach ($todas_carreras as $carr): ?>
+                                    <option value="<?php echo $carr['id']; ?>" 
+                                            <?php echo ($carrera_filtro == $carr['id']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($carr['nombre']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="docente_id" class="form-label">Docente</label>
+                            <select class="form-select" id="docente_id" name="docente_id">
+                                <option value="">Todos los docentes</option>
+                                <?php foreach ($docentes as $doc): ?>
+                                    <option value="<?php echo $doc['id']; ?>" 
+                                            <?php echo ($docente_filtro == $doc['id']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($doc['apellido'] . ', ' . $doc['nombre']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="busqueda" class="form-label">Buscar</label>
+                            <input type="text" class="form-control" id="busqueda" name="busqueda" 
+                                   value="<?php echo htmlspecialchars($busqueda); ?>" 
+                                   placeholder="Nombre, código o docente">
+                        </div>
+                        <div class="col-md-4">
+                            <label for="estado" class="form-label">Estado</label>
+                            <select class="form-select" id="estado" name="estado">
+                                <option value="">Todos</option>
+                                <option value="activa" <?php echo ($filtro_estado === 'activa') ? 'selected' : ''; ?>>Activas</option>
+                                <option value="inactiva" <?php echo ($filtro_estado === 'inactiva') ? 'selected' : ''; ?>>Inactivas</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary w-100">
+                                <i class="bi bi-search"></i>
+                            </button>
+                        </div>
+                        <?php if ($docente_filtro || $carrera_filtro || $busqueda || $filtro_estado): ?>
+                        <div class="col-12">
+                            <a href="<?php echo strtok($_SERVER["REQUEST_URI"], '?'); ?>" class="btn btn-sm btn-secondary">
+                                <i class="bi bi-x-circle"></i> Limpiar filtros
+                            </a>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                </form>
+                
                 <?php if (empty($asignaturas)): ?>
-                    <p class="text-muted">No hay asignaturas registradas.</p>
+                    <p class="text-muted">No hay asignaturas registradas<?php echo ($docente_filtro || $carrera_filtro || $busqueda || $filtro_estado) ? ' con los filtros aplicados' : ''; ?>.</p>
                 <?php else: ?>
                     <div class="table-responsive">
                         <table class="table table-hover">
                             <thead>
                                 <tr>
-                                    <th>Código</th>
-                                    <th>Nombre</th>
-                                    <th>Carrera</th>
-                                    <th>Docente</th>
-                                    <th>Estado</th>
-                                    <th>Acciones</th>
+                                    <th style="min-width: 120px;">Código</th>
+                                    <th class="text-long" style="min-width: 200px;">Nombre</th>
+                                    <th class="text-long" style="min-width: 250px;">Carrera</th>
+                                    <th style="min-width: 180px;">Docente</th>
+                                    <th style="min-width: 100px;" class="text-center">Estado</th>
+                                    <th class="actions" style="min-width: 120px;">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php foreach ($asignaturas as $asig): ?>
                                     <tr>
                                         <td><?php echo htmlspecialchars($asig['codigo']); ?></td>
-                                        <td><?php echo htmlspecialchars($asig['nombre']); ?></td>
-                                        <td><?php echo htmlspecialchars($asig['carrera_nombre']); ?></td>
+                                        <td class="text-long"><?php echo htmlspecialchars($asig['nombre']); ?></td>
+                                        <td class="text-long"><?php echo htmlspecialchars($asig['carrera_nombre']); ?></td>
                                         <td><?php echo htmlspecialchars($asig['docente_apellido'] . ', ' . $asig['docente_nombre']); ?></td>
-                                        <td>
+                                        <td class="text-center">
                                             <span class="badge bg-<?php echo $asig['activa'] ? 'success' : 'secondary'; ?>">
                                                 <?php echo $asig['activa'] ? 'Activa' : 'Inactiva'; ?>
                                             </span>
                                         </td>
-                                        <td>
+                                        <td class="actions">
                                             <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php?editar=<?php echo $asig['id']; ?>" 
                                                class="btn btn-sm btn-primary">
                                                 <i class="bi bi-pencil"></i>
@@ -358,6 +426,56 @@ $asignaturas = $stmt->fetchAll();
                                 <?php endforeach; ?>
                             </tbody>
                         </table>
+                    </div>
+                    
+                    <!-- Vista de cards para móvil (opcional) -->
+                    <div class="d-none">
+                        <?php foreach ($asignaturas as $asig): ?>
+                            <div class="card mb-3">
+                                <div class="card-body">
+                                    <h6 class="card-title text-primary mb-2">
+                                        <i class="bi bi-book"></i> <?php echo htmlspecialchars($asig['nombre']); ?>
+                                    </h6>
+                                    <p class="card-text mb-2">
+                                        <small class="text-muted">
+                                            <i class="bi bi-tag"></i> <strong>Código:</strong><br>
+                                            <?php echo htmlspecialchars($asig['codigo']); ?>
+                                        </small>
+                                    </p>
+                                    <p class="card-text mb-2">
+                                        <small class="text-muted">
+                                            <i class="bi bi-mortarboard"></i> <strong>Carrera:</strong><br>
+                                            <?php echo htmlspecialchars($asig['carrera_nombre']); ?>
+                                        </small>
+                                    </p>
+                                    <p class="card-text mb-2">
+                                        <small class="text-muted">
+                                            <i class="bi bi-person"></i> <strong>Docente:</strong><br>
+                                            <?php echo htmlspecialchars($asig['docente_apellido'] . ', ' . $asig['docente_nombre']); ?>
+                                        </small>
+                                    </p>
+                                    <div class="mb-2">
+                                        <small class="text-muted d-block">Estado:</small>
+                                        <span class="badge bg-<?php echo $asig['activa'] ? 'success' : 'secondary'; ?>">
+                                            <?php echo $asig['activa'] ? 'Activa' : 'Inactiva'; ?>
+                                        </span>
+                                    </div>
+                                    <div class="mt-3 d-grid gap-2">
+                                        <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php?editar=<?php echo $asig['id']; ?>" 
+                                           class="btn btn-sm btn-primary">
+                                            <i class="bi bi-pencil"></i> Editar
+                                        </a>
+                                        <form method="POST" action="" onsubmit="return confirm('¿Está seguro de eliminar esta asignatura?');">
+                                            <input type="hidden" name="accion" value="eliminar">
+                                            <input type="hidden" name="id" value="<?php echo $asig['id']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-danger w-100">
+                                                <i class="bi bi-trash"></i> Eliminar
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
             </div>

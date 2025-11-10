@@ -153,9 +153,14 @@ $stmt = $pdo->prepare("
 $stmt->execute([$docente_id]);
 $asignaturas = $stmt->fetchAll();
 
-// Obtener autoevaluaciones
+// Obtener autoevaluaciones con filtros
 $asignatura_id = $_GET['asignatura_id'] ?? null;
 $estado = $_GET['estado'] ?? 'completada';
+$busqueda = sanitizar($_GET['busqueda'] ?? '');
+$filtro_fecha_desde = $_GET['fecha_desde'] ?? '';
+$filtro_fecha_hasta = $_GET['fecha_hasta'] ?? '';
+$filtro_nota_min = $_GET['nota_min'] ?? '';
+$filtro_nota_max = $_GET['nota_max'] ?? '';
 $autoevaluaciones = [];
 
 if ($asignatura_id) {
@@ -167,10 +172,44 @@ if ($asignatura_id) {
         JOIN rubricas r ON a.rubrica_id = r.id
         JOIN usuarios u ON a.estudiante_id = u.id
         WHERE a.asignatura_id = ? AND asig.docente_id = ? AND a.estado = ?
-        ORDER BY a.created_at DESC
     ";
+    $params = [$asignatura_id, $docente_id, $estado];
+    
+    if (!empty($busqueda)) {
+        $sql .= " AND (u.nombre LIKE ? OR u.apellido LIKE ? OR u.email LIKE ? OR r.nombre LIKE ?)";
+        $busqueda_param = "%$busqueda%";
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+    }
+    
+    if (!empty($filtro_fecha_desde)) {
+        $sql .= " AND DATE(a.created_at) >= ?";
+        $params[] = $filtro_fecha_desde;
+    }
+    
+    if (!empty($filtro_fecha_hasta)) {
+        $sql .= " AND DATE(a.created_at) <= ?";
+        $params[] = $filtro_fecha_hasta;
+    }
+    
+    if (!empty($filtro_nota_min)) {
+        $sql .= " AND (a.nota_final >= ? OR a.nota_autoevaluada >= ?)";
+        $params[] = $filtro_nota_min;
+        $params[] = $filtro_nota_min;
+    }
+    
+    if (!empty($filtro_nota_max)) {
+        $sql .= " AND (a.nota_final <= ? OR a.nota_autoevaluada <= ?)";
+        $params[] = $filtro_nota_max;
+        $params[] = $filtro_nota_max;
+    }
+    
+    $sql .= " ORDER BY a.created_at DESC";
+    
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$asignatura_id, $docente_id, $estado]);
+    $stmt->execute($params);
     $autoevaluaciones = $stmt->fetchAll();
 }
 ?>
@@ -188,18 +227,23 @@ if ($asignatura_id) {
     <div class="alert alert-success"><?php echo $mensaje; ?></div>
 <?php endif; ?>
 
-<div class="row mb-4">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header">
-                <h5 class="mb-0">Filtros</h5>
-            </div>
-            <div class="card-body">
-                <form method="GET" action="">
-                    <div class="mb-3">
+<!-- Filtros -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">
+            <i class="bi bi-funnel"></i> Filtros
+            <button class="btn btn-sm btn-link text-white float-end" type="button" data-bs-toggle="collapse" data-bs-target="#filtrosCollapse">
+                <i class="bi bi-chevron-down"></i>
+            </button>
+        </h5>
+    </div>
+    <div class="collapse show" id="filtrosCollapse">
+        <div class="card-body">
+            <form method="GET" action="" id="filtrosForm">
+                <div class="row g-3">
+                    <div class="col-md-4">
                         <label for="asignatura_id" class="form-label">Asignatura</label>
-                        <select class="form-select" id="asignatura_id" name="asignatura_id" 
-                                onchange="this.form.submit()">
+                        <select class="form-select" id="asignatura_id" name="asignatura_id">
                             <option value="">-- Seleccione una asignatura --</option>
                             <?php foreach ($asignaturas as $asig): ?>
                                 <option value="<?php echo $asig['id']; ?>" 
@@ -211,18 +255,68 @@ if ($asignatura_id) {
                     </div>
                     
                     <?php if ($asignatura_id): ?>
-                    <div class="mb-3">
+                    <div class="col-md-4">
                         <label for="estado" class="form-label">Estado</label>
-                        <select class="form-select" id="estado" name="estado" onchange="this.form.submit()">
+                        <select class="form-select" id="estado" name="estado">
                             <option value="completada" <?php echo ($estado === 'completada') ? 'selected' : ''; ?>>Completadas</option>
                             <option value="en_proceso" <?php echo ($estado === 'en_proceso') ? 'selected' : ''; ?>>En Proceso</option>
                             <option value="pausada" <?php echo ($estado === 'pausada') ? 'selected' : ''; ?>>Pausadas</option>
                             <option value="incompleta" <?php echo ($estado === 'incompleta') ? 'selected' : ''; ?>>Incompletas (Pendientes)</option>
                         </select>
                     </div>
+                    
+                    <div class="col-md-4">
+                        <label for="busqueda" class="form-label">Buscar</label>
+                        <input type="text" class="form-control" id="busqueda" name="busqueda" 
+                               value="<?php echo htmlspecialchars($busqueda); ?>" 
+                               placeholder="Estudiante o rúbrica">
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="fecha_desde" class="form-label">Fecha Desde</label>
+                        <input type="date" class="form-control" id="fecha_desde" name="fecha_desde" 
+                               value="<?php echo htmlspecialchars($filtro_fecha_desde); ?>">
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="fecha_hasta" class="form-label">Fecha Hasta</label>
+                        <input type="date" class="form-control" id="fecha_hasta" name="fecha_hasta" 
+                               value="<?php echo htmlspecialchars($filtro_fecha_hasta); ?>">
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="nota_min" class="form-label">Nota Mínima</label>
+                        <input type="number" class="form-control" id="nota_min" name="nota_min" 
+                               value="<?php echo htmlspecialchars($filtro_nota_min); ?>" 
+                               min="1" max="7" step="0.1" placeholder="1.0">
+                    </div>
+                    
+                    <div class="col-md-3">
+                        <label for="nota_max" class="form-label">Nota Máxima</label>
+                        <input type="number" class="form-control" id="nota_max" name="nota_max" 
+                               value="<?php echo htmlspecialchars($filtro_nota_max); ?>" 
+                               min="1" max="7" step="0.1" placeholder="7.0">
+                    </div>
+                    
+                    <div class="col-md-12 d-flex align-items-end gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-search"></i> Filtrar
+                        </button>
+                        <?php if ($busqueda || $filtro_fecha_desde || $filtro_fecha_hasta || $filtro_nota_min || $filtro_nota_max): ?>
+                        <a href="<?php echo BASE_URL; ?>admin/validaciones.php?asignatura_id=<?php echo $asignatura_id; ?>&estado=<?php echo $estado; ?>" class="btn btn-secondary">
+                            <i class="bi bi-x-circle"></i> Limpiar filtros
+                        </a>
+                        <?php endif; ?>
+                    </div>
+                    <?php else: ?>
+                    <div class="col-md-12">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-search"></i> Ver Autoevaluaciones
+                        </button>
+                    </div>
                     <?php endif; ?>
-                </form>
-            </div>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -231,22 +325,25 @@ if ($asignatura_id) {
 <div class="row">
     <div class="col-12">
         <div class="card">
-            <div class="card-header">
+            <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="mb-0">Autoevaluaciones (<?php echo count($autoevaluaciones); ?>)</h5>
+                <?php if ($busqueda || $filtro_fecha_desde || $filtro_fecha_hasta || $filtro_nota_min || $filtro_nota_max): ?>
+                    <span class="badge bg-info">Filtros activos</span>
+                <?php endif; ?>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
                     <table class="table table-hover">
                         <thead>
                             <tr>
-                                <th>Estudiante</th>
-                                <th>Email</th>
-                                <th>Rúbrica</th>
-                                <th>Nota Autoevaluada</th>
-                                <th>Nota Ajustada</th>
-                                <th>Nota Final</th>
-                                <th>Fecha</th>
-                                <th>Acciones</th>
+                                <th style="min-width: 180px;">Estudiante</th>
+                                <th style="min-width: 200px;">Email</th>
+                                <th class="text-long" style="min-width: 200px;">Rúbrica</th>
+                                <th style="min-width: 120px;" class="text-center">Nota Autoevaluada</th>
+                                <th style="min-width: 120px;" class="text-center">Nota Ajustada</th>
+                                <th style="min-width: 100px;" class="text-center">Nota Final</th>
+                                <th style="min-width: 130px;">Fecha</th>
+                                <th class="actions" style="min-width: 200px;">Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -254,7 +351,7 @@ if ($asignatura_id) {
                                 <tr>
                                     <td><?php echo htmlspecialchars($autoeval['estudiante_nombre'] . ' ' . $autoeval['estudiante_apellido']); ?></td>
                                     <td><?php echo htmlspecialchars($autoeval['estudiante_email']); ?></td>
-                                    <td><?php echo htmlspecialchars($autoeval['rubrica_nombre']); ?></td>
+                                    <td class="text-long"><?php echo htmlspecialchars($autoeval['rubrica_nombre']); ?></td>
                                     <td>
                                         <?php if ($autoeval['nota_autoevaluada']): ?>
                                             <span class="badge bg-primary">

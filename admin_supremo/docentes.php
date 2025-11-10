@@ -19,10 +19,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     $carreras_ids = $_POST['carreras_ids'] ?? [];
     $password = $_POST['password'] ?? '';
     
-    if (empty($email) || empty($nombre) || empty($apellido) || empty($carreras_ids)) {
+    if (empty($email) || empty($nombre) || empty($apellido) || empty($rut) || empty($carreras_ids)) {
         $error = 'Por favor, complete todos los campos requeridos y seleccione al menos una carrera';
     } elseif (!validarCorreoInstitucional($email, 'docente')) {
         $error = 'El correo debe ser del dominio @uct.cl';
+    } elseif (!validarRUT($rut)) {
+        $error = 'El RUT ingresado no es válido. Debe tener el formato: 12345678-9 o 12345678-K (7-8 dígitos, guion y dígito verificador)';
     } elseif (empty($password) || strlen($password) < 8) {
         $error = 'La contraseña debe tener al menos 8 caracteres';
     } else {
@@ -70,8 +72,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     $activo = isset($_POST['activo']) ? 1 : 0;
     $password = $_POST['password'] ?? '';
     
-    if (empty($id) || empty($nombre) || empty($apellido) || empty($carreras_ids)) {
+    if (empty($id) || empty($nombre) || empty($apellido) || empty($rut) || empty($carreras_ids)) {
         $error = 'Por favor, complete todos los campos requeridos y seleccione al menos una carrera';
+    } elseif (!validarRUT($rut)) {
+        $error = 'El RUT ingresado no es válido. Debe tener el formato: 12345678-9 o 12345678-K (7-8 dígitos, guion y dígito verificador)';
     } else {
         try {
             $pdo->beginTransaction();
@@ -279,9 +283,14 @@ $docentes = $stmt->fetchAll();
                     </div>
                     
                     <div class="mb-3">
-                        <label for="rut" class="form-label">RUT</label>
+                        <label for="rut" class="form-label">RUT <span class="text-danger">*</span></label>
                         <input type="text" class="form-control" id="rut" name="rut" 
-                               value="<?php echo htmlspecialchars($docente_editar['rut'] ?? ''); ?>">
+                               value="<?php echo htmlspecialchars($docente_editar['rut'] ?? ''); ?>"
+                               placeholder="12345678-9" 
+                               required
+                               onblur="formatearRUT(this)"
+                               oninput="this.setCustomValidity('')">
+                        <small class="text-muted">Formato: 12345678-9 o 12345678-K (7-8 dígitos, guion y dígito verificador)</small>
                     </div>
                     
                     <div class="mb-3">
@@ -296,8 +305,7 @@ $docentes = $stmt->fetchAll();
                                                name="carreras_ids[]" 
                                                id="carrera_<?php echo $carrera['id']; ?>" 
                                                value="<?php echo $carrera['id']; ?>"
-                                               <?php echo ($docente_editar && in_array($carrera['id'], $docente_carreras)) ? 'checked' : ''; ?>
-                                               required>
+                                               <?php echo ($docente_editar && in_array($carrera['id'], $docente_carreras)) ? 'checked' : ''; ?>>
                                         <label class="form-check-label" for="carrera_<?php echo $carrera['id']; ?>">
                                             <?php echo htmlspecialchars($carrera['nombre']); ?>
                                             <?php if ($carrera['codigo']): ?>
@@ -392,12 +400,12 @@ $docentes = $stmt->fetchAll();
                         <table class="table table-hover">
                             <thead>
                                 <tr>
-                                    <th>Nombre</th>
-                                    <th>Email</th>
-                                    <th>Carrera</th>
-                                    <th>Asignaturas</th>
-                                    <th>Estado</th>
-                                    <th>Acciones</th>
+                                    <th style="min-width: 180px;">Nombre</th>
+                                    <th style="min-width: 200px;">Email</th>
+                                    <th class="text-long" style="min-width: 250px;">Carrera</th>
+                                    <th style="min-width: 100px;" class="text-center">Asignaturas</th>
+                                    <th style="min-width: 100px;" class="text-center">Estado</th>
+                                    <th class="actions" style="min-width: 150px;">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -405,16 +413,16 @@ $docentes = $stmt->fetchAll();
                                     <tr>
                                         <td><?php echo htmlspecialchars($docente['apellido'] . ', ' . $docente['nombre']); ?></td>
                                         <td><?php echo htmlspecialchars($docente['email']); ?></td>
-                                        <td><?php echo htmlspecialchars($docente['carreras_nombres'] ?? 'Sin carreras'); ?></td>
-                                        <td>
+                                        <td class="text-long"><?php echo htmlspecialchars($docente['carreras_nombres'] ?? 'Sin carreras'); ?></td>
+                                        <td class="text-center">
                                             <span class="badge bg-info"><?php echo $docente['total_asignaturas']; ?></span>
                                         </td>
-                                        <td>
+                                        <td class="text-center">
                                             <span class="badge bg-<?php echo $docente['activo'] ? 'success' : 'secondary'; ?>">
                                                 <?php echo $docente['activo'] ? 'Activo' : 'Inactivo'; ?>
                                             </span>
                                         </td>
-                                        <td>
+                                        <td class="actions">
                                             <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php?docente_id=<?php echo $docente['id']; ?>" 
                                                class="btn btn-sm btn-success" title="Gestionar asignaturas">
                                                 <i class="bi bi-plus-circle"></i>
@@ -437,6 +445,60 @@ $docentes = $stmt->fetchAll();
                             </tbody>
                         </table>
                     </div>
+                    
+                    <!-- Vista de cards para móvil (opcional, se puede ocultar si la tabla funciona bien) -->
+                    <div class="d-none">
+                        <?php foreach ($docentes as $docente): ?>
+                            <div class="card mb-3">
+                                <div class="card-body">
+                                    <h6 class="card-title text-primary mb-2">
+                                        <i class="bi bi-person"></i> <?php echo htmlspecialchars($docente['apellido'] . ', ' . $docente['nombre']); ?>
+                                    </h6>
+                                    <p class="card-text mb-2">
+                                        <small class="text-muted">
+                                            <i class="bi bi-envelope"></i> <strong>Email:</strong><br>
+                                            <?php echo htmlspecialchars($docente['email']); ?>
+                                        </small>
+                                    </p>
+                                    <p class="card-text mb-2">
+                                        <small class="text-muted">
+                                            <i class="bi bi-book"></i> <strong>Carrera:</strong><br>
+                                            <?php echo htmlspecialchars($docente['carreras_nombres'] ?? 'Sin carreras'); ?>
+                                        </small>
+                                    </p>
+                                    <div class="row mb-2">
+                                        <div class="col-6">
+                                            <small class="text-muted d-block">Asignaturas:</small>
+                                            <span class="badge bg-info"><?php echo $docente['total_asignaturas']; ?></span>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted d-block">Estado:</small>
+                                            <span class="badge bg-<?php echo $docente['activo'] ? 'success' : 'secondary'; ?>">
+                                                <?php echo $docente['activo'] ? 'Activo' : 'Inactivo'; ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 d-grid gap-2">
+                                        <a href="<?php echo BASE_URL; ?>admin_supremo/asignaturas.php?docente_id=<?php echo $docente['id']; ?>" 
+                                           class="btn btn-sm btn-success">
+                                            <i class="bi bi-plus-circle"></i> Gestionar Asignaturas
+                                        </a>
+                                        <a href="<?php echo BASE_URL; ?>admin_supremo/docentes.php?editar=<?php echo $docente['id']; ?>" 
+                                           class="btn btn-sm btn-primary">
+                                            <i class="bi bi-pencil"></i> Editar
+                                        </a>
+                                        <form method="POST" action="" onsubmit="return confirm('¿Está seguro de eliminar este docente?');">
+                                            <input type="hidden" name="accion" value="eliminar">
+                                            <input type="hidden" name="id" value="<?php echo $docente['id']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-danger w-100">
+                                                <i class="bi bi-trash"></i> Eliminar
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
                 <?php endif; ?>
             </div>
         </div>
@@ -454,6 +516,69 @@ function deseleccionarTodasCarreras() {
     document.querySelectorAll('input[name="carreras_ids[]"]').forEach(function(checkbox) {
         checkbox.checked = false;
     });
+}
+
+// Función para formatear RUT chileno
+function formatearRUT(input) {
+    if (!input || !input.value) return;
+    
+    let rut = input.value.toUpperCase().trim();
+    // Eliminar puntos y espacios
+    rut = rut.replace(/[\.\s]/g, '');
+    
+    // Validar formato básico antes de formatear
+    if (!rut.match(/^\d{7,8}-?[0-9K]$/)) {
+        // Si no tiene el formato correcto, intentar validar
+        input.setCustomValidity('El RUT debe tener el formato: 12345678-9 o 12345678-K');
+        return;
+    }
+    
+    // Si tiene guion, separar número y dígito verificador
+    if (rut.includes('-')) {
+        const partes = rut.split('-');
+        if (partes.length === 2) {
+            let numero = partes[0].replace(/\D/g, '');
+            const digito = partes[1].replace(/[^0-9K]/g, '');
+            
+            // Validar que tenga 7-8 dígitos
+            if (numero.length < 7 || numero.length > 8) {
+                input.setCustomValidity('El RUT debe tener 7 u 8 dígitos antes del guion');
+                return;
+            }
+            
+            // Agregar puntos cada 3 dígitos desde la derecha
+            if (numero.length > 0) {
+                let numeroFormateado = '';
+                for (let i = 0; i < numero.length; i++) {
+                    if (i > 0 && (numero.length - i) % 3 === 0) {
+                        numeroFormateado += '.';
+                    }
+                    numeroFormateado += numero[i];
+                }
+                input.value = numeroFormateado + '-' + digito;
+                input.setCustomValidity('');
+            }
+        }
+    } else {
+        // Si no tiene guion, intentar detectar el último carácter como dígito verificador
+        const match = rut.match(/^(\d{7,8})([0-9K])$/);
+        if (match) {
+            let numero = match[1];
+            const digito = match[2];
+            
+            let numeroFormateado = '';
+            for (let i = 0; i < numero.length; i++) {
+                if (i > 0 && (numero.length - i) % 3 === 0) {
+                    numeroFormateado += '.';
+                }
+                numeroFormateado += numero[i];
+            }
+            input.value = numeroFormateado + '-' + digito;
+            input.setCustomValidity('');
+        } else {
+            input.setCustomValidity('El RUT debe tener el formato: 12345678-9 o 12345678-K');
+        }
+    }
 }
 
 // Validar que al menos una carrera esté seleccionada

@@ -106,12 +106,68 @@ body > nav.navbar {
 /* Tablas responsive */
 .table-responsive {
     border-radius: 8px;
-    overflow: hidden;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+}
+
+.table {
+    width: 100%;
+    margin-bottom: 0;
+    table-layout: auto;
 }
 
 .table thead {
     background-color: var(--color-primary);
     color: var(--color-white);
+}
+
+/* Evitar texto cortado en celdas */
+.table td,
+.table th {
+    word-wrap: break-word;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    white-space: normal;
+    vertical-align: middle;
+    padding: 0.75rem;
+    max-width: 0; /* Permite que las celdas se ajusten automáticamente */
+}
+
+/* Columnas con texto largo - se ajustan automáticamente */
+.table td.text-long,
+.table th.text-long {
+    max-width: none;
+    min-width: 200px;
+    word-break: break-word;
+}
+
+/* Columnas de acciones - siempre visibles */
+.table td.actions,
+.table th.actions {
+    white-space: nowrap;
+    width: auto;
+    min-width: 150px;
+    max-width: none;
+}
+
+/* Badges en tablas */
+.table .badge {
+    white-space: nowrap;
+    display: inline-block;
+}
+
+/* Botones en tablas */
+.table .btn {
+    white-space: nowrap;
+    margin: 0 2px;
+    display: inline-block;
+}
+
+/* Asegurar que las tablas no se desborden */
+.table-responsive {
+    display: block;
+    width: 100%;
 }
 
 /* Alertas */

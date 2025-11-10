@@ -19,20 +19,50 @@ $stmt = $pdo->prepare("
 $stmt->execute([$docente_id]);
 $asignaturas = $stmt->fetchAll();
 
-// Obtener rúbricas
+// Obtener rúbricas con filtros
 $asignatura_id = $_GET['asignatura_id'] ?? null;
+$busqueda = sanitizar($_GET['busqueda'] ?? '');
+$filtro_estado = $_GET['estado'] ?? '';
+$filtro_fecha_desde = $_GET['fecha_desde'] ?? '';
+$filtro_fecha_hasta = $_GET['fecha_hasta'] ?? '';
 $rubricas = [];
 
 if ($asignatura_id) {
-    $stmt = $pdo->prepare("
+    $sql = "
         SELECT r.*, a.nombre as asignatura_nombre, c.nombre as carrera_nombre
         FROM rubricas r
         JOIN asignaturas a ON r.asignatura_id = a.id
         JOIN carreras c ON a.carrera_id = c.id
         WHERE r.asignatura_id = ? AND a.docente_id = ?
-        ORDER BY r.created_at DESC
-    ");
-    $stmt->execute([$asignatura_id, $docente_id]);
+    ";
+    $params = [$asignatura_id, $docente_id];
+    
+    if (!empty($busqueda)) {
+        $sql .= " AND (r.nombre LIKE ? OR r.descripcion LIKE ?)";
+        $busqueda_param = "%$busqueda%";
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+    }
+    
+    if ($filtro_estado !== '') {
+        $sql .= " AND r.activa = ?";
+        $params[] = ($filtro_estado === 'activa') ? 1 : 0;
+    }
+    
+    if (!empty($filtro_fecha_desde)) {
+        $sql .= " AND DATE(r.created_at) >= ?";
+        $params[] = $filtro_fecha_desde;
+    }
+    
+    if (!empty($filtro_fecha_hasta)) {
+        $sql .= " AND DATE(r.created_at) <= ?";
+        $params[] = $filtro_fecha_hasta;
+    }
+    
+    $sql .= " ORDER BY r.created_at DESC";
+    
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $rubricas = $stmt->fetchAll();
 }
 ?>
@@ -99,19 +129,62 @@ if ($asignatura_id) {
     <div class="col-12">
         <div class="card">
             <div class="card-header">
-                <h5 class="mb-0">Rúbricas de la Asignatura</h5>
+                <h5 class="mb-0">Rúbricas de la Asignatura (<?php echo count($rubricas); ?>)</h5>
             </div>
             <div class="card-body">
+                <!-- Filtros -->
+                <form method="GET" action="" class="mb-3">
+                    <input type="hidden" name="asignatura_id" value="<?php echo $asignatura_id; ?>">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label for="busqueda" class="form-label">Buscar</label>
+                            <input type="text" class="form-control" id="busqueda" name="busqueda" 
+                                   value="<?php echo htmlspecialchars($busqueda); ?>" 
+                                   placeholder="Nombre o descripción">
+                        </div>
+                        <div class="col-md-3">
+                            <label for="estado" class="form-label">Estado</label>
+                            <select class="form-select" id="estado" name="estado">
+                                <option value="">Todos</option>
+                                <option value="activa" <?php echo ($filtro_estado === 'activa') ? 'selected' : ''; ?>>Activas</option>
+                                <option value="inactiva" <?php echo ($filtro_estado === 'inactiva') ? 'selected' : ''; ?>>Inactivas</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label for="fecha_desde" class="form-label">Fecha Desde</label>
+                            <input type="date" class="form-control" id="fecha_desde" name="fecha_desde" 
+                                   value="<?php echo htmlspecialchars($filtro_fecha_desde); ?>">
+                        </div>
+                        <div class="col-md-2">
+                            <label for="fecha_hasta" class="form-label">Fecha Hasta</label>
+                            <input type="date" class="form-control" id="fecha_hasta" name="fecha_hasta" 
+                                   value="<?php echo htmlspecialchars($filtro_fecha_hasta); ?>">
+                        </div>
+                        <div class="col-md-1 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary w-100">
+                                <i class="bi bi-search"></i>
+                            </button>
+                        </div>
+                        <?php if ($busqueda || $filtro_estado || $filtro_fecha_desde || $filtro_fecha_hasta): ?>
+                        <div class="col-12">
+                            <a href="<?php echo BASE_URL; ?>admin/rubricas.php?asignatura_id=<?php echo $asignatura_id; ?>" class="btn btn-sm btn-secondary">
+                                <i class="bi bi-x-circle"></i> Limpiar filtros
+                            </a>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                </form>
+                
                 <div class="table-responsive">
                     <table class="table table-hover">
                         <thead>
                             <tr>
-                                <th>Nombre</th>
-                                <th>Descripción</th>
-                                <th>Criterios</th>
-                                <th>Estado</th>
-                                <th>Fecha Creación</th>
-                                <th>Acciones</th>
+                                <th style="min-width: 180px;">Nombre</th>
+                                <th class="text-long" style="min-width: 250px;">Descripción</th>
+                                <th style="min-width: 100px;" class="text-center">Criterios</th>
+                                <th style="min-width: 100px;" class="text-center">Estado</th>
+                                <th style="min-width: 120px;">Fecha Creación</th>
+                                <th class="actions" style="min-width: 150px;">Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -124,15 +197,15 @@ if ($asignatura_id) {
                                 ?>
                                 <tr>
                                     <td><?php echo htmlspecialchars($rubrica['nombre']); ?></td>
-                                    <td><?php echo htmlspecialchars(substr($rubrica['descripcion'] ?? '', 0, 50)); ?>...</td>
-                                    <td><span class="badge bg-info"><?php echo $criterios_count; ?></span></td>
-                                    <td>
+                                    <td class="text-long"><?php echo htmlspecialchars($rubrica['descripcion'] ?? 'Sin descripción'); ?></td>
+                                    <td class="text-center"><span class="badge bg-info"><?php echo $criterios_count; ?></span></td>
+                                    <td class="text-center">
                                         <span class="badge bg-<?php echo $rubrica['activa'] ? 'success' : 'secondary'; ?>">
                                             <?php echo $rubrica['activa'] ? 'Activa' : 'Inactiva'; ?>
                                         </span>
                                     </td>
                                     <td><?php echo date('d/m/Y', strtotime($rubrica['created_at'])); ?></td>
-                                    <td>
+                                    <td class="actions">
                                         <a href="<?php echo BASE_URL; ?>admin/rubrica_editar.php?id=<?php echo $rubrica['id']; ?>" 
                                            class="btn btn-sm btn-primary">
                                             <i class="bi bi-pencil"></i>
@@ -160,7 +233,12 @@ if ($asignatura_id) {
 <div class="row">
     <div class="col-12">
         <div class="alert alert-info">
-            <i class="bi bi-info-circle"></i> No hay rúbricas para esta asignatura. Cree una nueva rúbrica o impórtela desde un archivo CSV.
+            <i class="bi bi-info-circle"></i> 
+            <?php if ($busqueda || $filtro_estado || $filtro_fecha_desde || $filtro_fecha_hasta): ?>
+                No se encontraron rúbricas con los filtros seleccionados.
+            <?php else: ?>
+                No hay rúbricas para esta asignatura. Cree una nueva rúbrica o impórtela desde un archivo CSV.
+            <?php endif; ?>
         </div>
     </div>
 </div>

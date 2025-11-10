@@ -122,19 +122,42 @@ $stmt = $pdo->prepare("
 $stmt->execute([$docente_id]);
 $asignaturas = $stmt->fetchAll();
 
-// Obtener estudiantes si hay asignatura seleccionada
+// Obtener estudiantes si hay asignatura seleccionada con filtros
 $asignatura_id = $_GET['asignatura_id'] ?? null;
+$busqueda = sanitizar($_GET['busqueda'] ?? '');
+$filtro_estado = $_GET['estado'] ?? '';
 $estudiantes = [];
 
 if ($asignatura_id) {
-    $stmt = $pdo->prepare("
+    $sql = "
         SELECT u.*, ea.activo as asignatura_activo
         FROM usuarios u
         JOIN estudiantes_asignaturas ea ON u.id = ea.estudiante_id
         WHERE ea.asignatura_id = ? AND u.tipo = 'estudiante'
-        ORDER BY u.apellido, u.nombre
-    ");
-    $stmt->execute([$asignatura_id]);
+    ";
+    $params = [$asignatura_id];
+    
+    if (!empty($busqueda)) {
+        $sql .= " AND (u.nombre LIKE ? OR u.apellido LIKE ? OR u.email LIKE ? OR u.rut LIKE ?)";
+        $busqueda_param = "%$busqueda%";
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+        $params[] = $busqueda_param;
+    }
+    
+    if ($filtro_estado !== '') {
+        if ($filtro_estado === 'activo') {
+            $sql .= " AND u.activo = 1 AND ea.activo = 1";
+        } elseif ($filtro_estado === 'inactivo') {
+            $sql .= " AND (u.activo = 0 OR ea.activo = 0)";
+        }
+    }
+    
+    $sql .= " ORDER BY u.apellido, u.nombre";
+    
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $estudiantes = $stmt->fetchAll();
 }
 ?>
@@ -196,11 +219,10 @@ if ($asignatura_id) {
                 <h5 class="mb-0">Ver Estudiantes por Asignatura</h5>
             </div>
             <div class="card-body">
-                <form method="GET" action="">
+                <form method="GET" action="" id="filtrosEstudiantes">
                     <div class="mb-3">
                         <label for="asignatura_id_view" class="form-label">Asignatura</label>
-                        <select class="form-select" id="asignatura_id_view" name="asignatura_id" 
-                                onchange="this.form.submit()">
+                        <select class="form-select" id="asignatura_id_view" name="asignatura_id">
                             <option value="">-- Seleccione una asignatura --</option>
                             <?php foreach ($asignaturas as $asig): ?>
                                 <option value="<?php echo $asig['id']; ?>" 
@@ -210,6 +232,36 @@ if ($asignatura_id) {
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <?php if ($asignatura_id): ?>
+                    <div class="mb-3">
+                        <label for="busqueda" class="form-label">Buscar</label>
+                        <input type="text" class="form-control" id="busqueda" name="busqueda" 
+                               value="<?php echo htmlspecialchars($busqueda); ?>" 
+                               placeholder="Nombre, apellido, email o RUT">
+                    </div>
+                    <div class="mb-3">
+                        <label for="estado" class="form-label">Estado</label>
+                        <select class="form-select" id="estado" name="estado">
+                            <option value="">Todos</option>
+                            <option value="activo" <?php echo ($filtro_estado === 'activo') ? 'selected' : ''; ?>>Activos</option>
+                            <option value="inactivo" <?php echo ($filtro_estado === 'inactivo') ? 'selected' : ''; ?>>Inactivos</option>
+                        </select>
+                    </div>
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-search"></i> Filtrar
+                        </button>
+                        <?php if ($busqueda || $filtro_estado): ?>
+                        <a href="<?php echo BASE_URL; ?>admin/estudiantes.php?asignatura_id=<?php echo $asignatura_id; ?>" class="btn btn-secondary">
+                            <i class="bi bi-x-circle"></i> Limpiar filtros
+                        </a>
+                        <?php endif; ?>
+                    </div>
+                    <?php else: ?>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-search"></i> Ver Estudiantes
+                    </button>
+                    <?php endif; ?>
                 </form>
             </div>
         </div>
@@ -232,12 +284,12 @@ if ($asignatura_id) {
                     <table class="table table-hover">
                         <thead>
                             <tr>
-                                <th>RUT</th>
-                                <th>Nombre</th>
-                                <th>Apellido</th>
-                                <th>Email</th>
-                                <th>Estado</th>
-                                <th>Acciones</th>
+                                <th style="min-width: 120px;">RUT</th>
+                                <th style="min-width: 150px;">Nombre</th>
+                                <th style="min-width: 150px;">Apellido</th>
+                                <th style="min-width: 200px;">Email</th>
+                                <th style="min-width: 100px;" class="text-center">Estado</th>
+                                <th class="actions" style="min-width: 100px;">Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -247,12 +299,12 @@ if ($asignatura_id) {
                                     <td><?php echo htmlspecialchars($estudiante['nombre']); ?></td>
                                     <td><?php echo htmlspecialchars($estudiante['apellido']); ?></td>
                                     <td><?php echo htmlspecialchars($estudiante['email']); ?></td>
-                                    <td>
+                                    <td class="text-center">
                                         <span class="badge bg-<?php echo ($estudiante['activo'] && $estudiante['asignatura_activo']) ? 'success' : 'secondary'; ?>">
                                             <?php echo ($estudiante['activo'] && $estudiante['asignatura_activo']) ? 'Activo' : 'Inactivo'; ?>
                                         </span>
                                     </td>
-                                    <td>
+                                    <td class="actions">
                                         <a href="<?php echo BASE_URL; ?>admin/estudiante_ver.php?id=<?php echo $estudiante['id']; ?>&asignatura_id=<?php echo $asignatura_id; ?>" 
                                            class="btn btn-sm btn-info">
                                             <i class="bi bi-eye"></i>
@@ -271,7 +323,12 @@ if ($asignatura_id) {
 <div class="row">
     <div class="col-12">
         <div class="alert alert-info">
-            <i class="bi bi-info-circle"></i> No hay estudiantes asignados a esta asignatura.
+            <i class="bi bi-info-circle"></i> 
+            <?php if ($busqueda || $filtro_estado): ?>
+                No se encontraron estudiantes con los filtros seleccionados.
+            <?php else: ?>
+                No hay estudiantes asignados a esta asignatura.
+            <?php endif; ?>
         </div>
     </div>
 </div>

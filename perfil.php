@@ -22,8 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
     $apellido = sanitizar($_POST['apellido'] ?? '');
     $rut = sanitizar($_POST['rut'] ?? '');
     
-    if (empty($nombre) || empty($apellido)) {
-        $error = 'El nombre y apellido son requeridos';
+    if (empty($nombre) || empty($apellido) || empty($rut)) {
+        $error = 'El nombre, apellido y RUT son requeridos';
+    } elseif (!validarRUT($rut)) {
+        $error = 'El RUT ingresado no es válido. Debe tener el formato: 12345678-9 o 12345678-K (7-8 dígitos, guion y dígito verificador)';
     } else {
         try {
             $stmt = $pdo->prepare("UPDATE usuarios SET nombre = ?, apellido = ?, rut = ? WHERE id = ?");
@@ -114,9 +116,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
                     </div>
                     
                     <div class="mb-3">
-                        <label for="rut" class="form-label">RUT</label>
+                        <label for="rut" class="form-label">RUT <span class="text-danger">*</span></label>
                         <input type="text" class="form-control" id="rut" name="rut" 
-                               value="<?php echo htmlspecialchars($usuario['rut'] ?? ''); ?>">
+                               value="<?php echo htmlspecialchars($usuario['rut'] ?? ''); ?>"
+                               placeholder="12345678-9" 
+                               required
+                               onblur="formatearRUT(this)"
+                               oninput="this.setCustomValidity('')">
+                        <small class="text-muted">Formato: 12345678-9 o 12345678-K (7-8 dígitos, guion y dígito verificador)</small>
                     </div>
                     
                     <div class="mb-3">
@@ -168,6 +175,71 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion']) && $_POST['
         </div>
     </div>
 </div>
+
+<script>
+// Función para formatear RUT chileno
+function formatearRUT(input) {
+    if (!input || !input.value) return;
+    
+    let rut = input.value.toUpperCase().trim();
+    // Eliminar puntos y espacios
+    rut = rut.replace(/[\.\s]/g, '');
+    
+    // Validar formato básico antes de formatear
+    if (!rut.match(/^\d{7,8}-?[0-9K]$/)) {
+        // Si no tiene el formato correcto, intentar validar
+        input.setCustomValidity('El RUT debe tener el formato: 12345678-9 o 12345678-K');
+        return;
+    }
+    
+    // Si tiene guion, separar número y dígito verificador
+    if (rut.includes('-')) {
+        const partes = rut.split('-');
+        if (partes.length === 2) {
+            let numero = partes[0].replace(/\D/g, '');
+            const digito = partes[1].replace(/[^0-9K]/g, '');
+            
+            // Validar que tenga 7-8 dígitos
+            if (numero.length < 7 || numero.length > 8) {
+                input.setCustomValidity('El RUT debe tener 7 u 8 dígitos antes del guion');
+                return;
+            }
+            
+            // Agregar puntos cada 3 dígitos desde la derecha
+            if (numero.length > 0) {
+                let numeroFormateado = '';
+                for (let i = 0; i < numero.length; i++) {
+                    if (i > 0 && (numero.length - i) % 3 === 0) {
+                        numeroFormateado += '.';
+                    }
+                    numeroFormateado += numero[i];
+                }
+                input.value = numeroFormateado + '-' + digito;
+                input.setCustomValidity('');
+            }
+        }
+    } else {
+        // Si no tiene guion, intentar detectar el último carácter como dígito verificador
+        const match = rut.match(/^(\d{7,8})([0-9K])$/);
+        if (match) {
+            let numero = match[1];
+            const digito = match[2];
+            
+            let numeroFormateado = '';
+            for (let i = 0; i < numero.length; i++) {
+                if (i > 0 && (numero.length - i) % 3 === 0) {
+                    numeroFormateado += '.';
+                }
+                numeroFormateado += numero[i];
+            }
+            input.value = numeroFormateado + '-' + digito;
+            input.setCustomValidity('');
+        } else {
+            input.setCustomValidity('El RUT debe tener el formato: 12345678-9 o 12345678-K');
+        }
+    }
+}
+</script>
 
 <?php include 'includes/footer.php'; ?>
 

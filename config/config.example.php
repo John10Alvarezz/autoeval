@@ -94,5 +94,94 @@ function validarCorreoInstitucional($email, $tipo) {
     }
     return false;
 }
+
+// Función para validar RUT chileno según normas oficiales de Chile
+function validarRUT($rut) {
+    // Si está vacío, no es válido (obligatorio)
+    if (empty($rut)) {
+        return false;
+    }
+    
+    // Limpiar el RUT: eliminar puntos y espacios, convertir a mayúsculas
+    $rut = strtoupper(trim($rut));
+    $rut = str_replace(['.', ' '], '', $rut);
+    
+    // Validar formato: debe tener 7-8 dígitos, un guion y un dígito verificador (0-9 o K)
+    if (!preg_match('/^(\d{7,8})-([0-9K])$/', $rut, $matches)) {
+        return false;
+    }
+    
+    $numero = $matches[1];
+    $digitoVerificador = $matches[2];
+    
+    // Validar que el número tenga entre 7 y 8 dígitos
+    if (strlen($numero) < 7 || strlen($numero) > 8) {
+        return false;
+    }
+    
+    // Calcular el dígito verificador según algoritmo chileno
+    $suma = 0;
+    $multiplicador = 2;
+    
+    // Recorrer el número de derecha a izquierda
+    for ($i = strlen($numero) - 1; $i >= 0; $i--) {
+        $suma += intval($numero[$i]) * $multiplicador;
+        $multiplicador++;
+        // Reiniciar multiplicador cuando llega a 7
+        if ($multiplicador > 7) {
+            $multiplicador = 2;
+        }
+    }
+    
+    // Calcular el resto de la división por 11
+    $resto = $suma % 11;
+    
+    // Calcular el dígito verificador
+    $digitoCalculado = 11 - $resto;
+    
+    // Ajustar según reglas chilenas
+    if ($digitoCalculado == 11) {
+        $digitoCalculado = 0;
+    } elseif ($digitoCalculado == 10) {
+        $digitoCalculado = 'K';
+    } else {
+        $digitoCalculado = strval($digitoCalculado);
+    }
+    
+    // Comparar el dígito calculado con el ingresado
+    return strval($digitoCalculado) === strval($digitoVerificador);
+}
+
+// Función para formatear RUT (agregar puntos y guion)
+function formatearRUT($rut) {
+    if (empty($rut)) {
+        return '';
+    }
+    
+    // Limpiar el RUT
+    $rut = strtoupper(trim($rut));
+    $rut = str_replace(['.', ' ', '-'], '', $rut);
+    
+    // Separar número y dígito verificador
+    if (preg_match('/^(\d{7,8})([\dK])$/', $rut, $matches)) {
+        $numero = $matches[1];
+        $digito = $matches[2];
+        
+        // Agregar puntos cada 3 dígitos desde la derecha
+        $numeroFormateado = '';
+        $longitud = strlen($numero);
+        
+        for ($i = 0; $i < $longitud; $i++) {
+            if ($i > 0 && ($longitud - $i) % 3 == 0) {
+                $numeroFormateado .= '.';
+            }
+            $numeroFormateado .= $numero[$i];
+        }
+        
+        return $numeroFormateado . '-' . $digito;
+    }
+    
+    return $rut;
+}
 ?>
 
